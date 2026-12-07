@@ -3689,10 +3689,21 @@
             renderKeybinds();
         }, true);
 
+        // Shows or hides the pause menu. Works whether or not the browser grants pointer lock.
+        function setPausedUI(on) {
+            pauseMenu.style.display = on ? 'flex' : 'none';
+            paused = on;
+            crosshair.style.display = on ? 'none' : 'block';
+            hud.style.display = on ? 'none' : 'block';
+            scoreboard.style.display = on ? 'none' : 'block';
+            document.getElementById('coords').style.display = on ? 'none' : 'block';
+            gameStarted = !on;
+        }
         function togglePause() {
-            if (paused) { document.body.requestPointerLock(); return; }
+            if (paused) { setPausedUI(false); document.body.requestPointerLock(); return; }
             if (!gameStarted || isDead) return;
             document.exitPointerLock();
+            setPausedUI(true);
         }
 
         document.getElementById('open-controls').addEventListener('click', openKeybinds);
@@ -3707,7 +3718,7 @@
             renderKeybinds();
             renderControlsText();
         });
-        document.getElementById('resume-btn').addEventListener('click', () => document.body.requestPointerLock());
+        document.getElementById('resume-btn').addEventListener('click', () => { setPausedUI(false); document.body.requestPointerLock(); });
         document.getElementById('pause-leave-btn').addEventListener('click', () => location.reload());
         renderControlsText();
 
