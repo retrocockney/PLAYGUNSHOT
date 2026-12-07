@@ -319,7 +319,7 @@
         <h2>CHOOSE A MAP</h2>
         <button class="play-btn" id="pick-og" style="background:#d6b77a; color:#06121a;">THE OG</button>
         <button class="play-btn" id="pick-mini" style="background:#ff7a1a; color:#06121a;">MINI MADNESS</button>
-        <button class="play-btn" id="pick-house" style="background:#b5543f; color:#06121a;">THE HOUSE</button>
+        <button class="play-btn" id="pick-scrap" style="background:#8a6a40; color:#06121a;">SCRAPYARD</button>
         <button class="play-btn" id="map-back" style="background:#333; color:#fff;">BACK</button>
     </div>
     <div id="pending-panel">
@@ -414,7 +414,7 @@
     <script>
         const SERVER_URL = 'https://liteshot-server.onrender.com';
         // Which map to build: 'og' or 'mini'
-        const ACTIVE_MAP = ['mini', 'house'].includes(localStorage.getItem('liteshotMap')) ? localStorage.getItem('liteshotMap') : 'og';
+        const ACTIVE_MAP = ['mini', 'scrap'].includes(localStorage.getItem('liteshotMap')) ? localStorage.getItem('liteshotMap') : 'og';
         let selectedOnlineMode = 'ffa';
         const socket = (typeof io !== 'undefined')
             ? io(SERVER_URL, { autoConnect: false, query: { map: ACTIVE_MAP, mode: selectedOnlineMode } })
@@ -438,7 +438,7 @@
             try { localStorage.setItem('liteshotName', nameInput.value); } catch (err) { /* ignore */ }
         });
 
-        const MAP_NAMES = { og: 'THE OG', mini: 'MINI MADNESS', house: 'THE HOUSE' };
+        const MAP_NAMES = { og: 'THE OG', mini: 'MINI MADNESS', scrap: 'SCRAPYARD' };
 
         // ---- PLAY MENU: PVP, Bots, or Challenge ----
         const playMenu = document.getElementById('play-menu');
@@ -486,7 +486,7 @@
             };
             document.getElementById('pick-og').onclick = () => pick('og');
             document.getElementById('pick-mini').onclick = () => pick('mini');
-            document.getElementById('pick-house').onclick = () => pick('house');
+            document.getElementById('pick-scrap').onclick = () => pick('scrap');
             document.getElementById('map-back').onclick = () => {
                 mapPanel.style.display = 'none';
                 if (mode === 'wipeout' || mode === 'wipeout-online') wipeoutMenu.style.display = 'flex';
@@ -1019,8 +1019,9 @@
         const rideCameraForward = new THREE.Vector3();
         const rideCameraDesired = new THREE.Vector3();
         const rideCameraLook = new THREE.Vector3();
-        const LOW_END = (navigator.deviceMemory || 8) <= 4;
+        const LOW_END = (navigator.deviceMemory || 8) <= 4 || navigator.maxTouchPoints > 0;
         const renderer = new THREE.WebGLRenderer({ antialias: !LOW_END });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, LOW_END ? 1 : 1.5));
         renderer.setSize(window.innerWidth, window.innerHeight);
         renderer.shadowMap.enabled = !LOW_END;
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1190,7 +1191,7 @@
         }
 
         const STEP_H = 0.7;
-        const ARENA = ACTIVE_MAP === 'mini' ? 145 : ACTIVE_MAP === 'house' ? 50 : 450;
+        const ARENA = ACTIVE_MAP === 'mini' ? 145 : ACTIVE_MAP === 'scrap' ? 200 : ACTIVE_MAP === 'house' ? 50 : 450;
 
         if (ACTIVE_MAP === 'mini') {
             const wallThickness = 2;
@@ -1428,16 +1429,17 @@
             SPAWN_POINTS = ACTIVE_MAP === 'house' ? HOUSE_SPAWNS.map(([i, j]) => ({ x: (i - 12) * HOUSE_CS, z: (j - 9) * HOUSE_CS })) : [];
             for (let k = 0; k < (ACTIVE_MAP === 'house' ? 0 : 5); k++) {
                 const a = (-90 + k * 72) * Math.PI / 180;
-                SPAWN_POINTS.push({ x: Math.cos(a) * (ACTIVE_MAP === 'mini' ? 38 : 120), z: Math.sin(a) * (ACTIVE_MAP === 'mini' ? 38 : 120) });
+                SPAWN_POINTS.push({ x: Math.cos(a) * (ACTIVE_MAP === 'mini' ? 38 : ACTIVE_MAP === 'scrap' ? 150 : 120), z: Math.sin(a) * (ACTIVE_MAP === 'mini' ? 38 : ACTIVE_MAP === 'scrap' ? 150 : 120) });
             }
             SAFE_ZONES = SPAWN_POINTS.map(p => [p.x, p.z, ACTIVE_MAP === 'house' ? 3 : 14]);
 
-            if (ACTIVE_MAP === 'house') buildHouse(); else {
+            if (ACTIVE_MAP === 'house') buildHouse(); else if (ACTIVE_MAP !== 'scrap') {
             createRoom(0, 0, ACTIVE_MAP === 'mini' ? 22 : 30, ACTIVE_MAP === 'mini' ? 22 : 30, 8);
             createRoom(ACTIVE_MAP === 'mini' ? -62 : -100, ACTIVE_MAP === 'mini' ? -62 : -100, ACTIVE_MAP === 'mini' ? 24 : 35, ACTIVE_MAP === 'mini' ? 24 : 35, 8);
             createRoom(ACTIVE_MAP === 'mini' ? 62 : 100, ACTIVE_MAP === 'mini' ? -62 : -100, ACTIVE_MAP === 'mini' ? 24 : 35, ACTIVE_MAP === 'mini' ? 24 : 35, 8);
             }
 
+            if (ACTIVE_MAP === 'scrap') buildScrapyard();
             const barrelSpots = [];
             function addBarrel(x, z) {
                 if (!isFreeSpot(x, z, 0.6)) return;
@@ -1445,7 +1447,7 @@
                 obstacles.push({ mesh: null, box: new THREE.Box3(
                     new THREE.Vector3(x - 0.6, 0, z - 0.6), new THREE.Vector3(x + 0.6, 1.2, z + 0.6)) });
             }
-            for (let c = 0; c < (ACTIVE_MAP === 'house' ? 0 : 240); c++) {
+            for (let c = 0; c < (ACTIVE_MAP === 'house' || ACTIVE_MAP === 'scrap' ? 0 : 240); c++) {
                 const cx = (mapRand() - 0.5) * 2 * (ARENA - 20);
                 const cz = (mapRand() - 0.5) * 2 * (ARENA - 20);
                 const count = 3 + Math.floor(mapRand() * 4);
@@ -1490,6 +1492,55 @@
             addInstanced(new THREE.CylinderGeometry(0.5, 0.5, 1.2, 10), MATS.rust,
                 barrelSpots.map(b => new THREE.Matrix4().makeTranslation(b.x, 0.6, b.z)));
             flushBatches();
+        }
+
+        // Scrapyard: one hand-made tile, copied into every cell of a 4x4 grid and turned a quarter-turn at random.
+        // Every client uses the same seeded random numbers, so the layout matches in multiplayer.
+        function buildScrapyard() {
+            const cells = [-150, -50, 50, 150];          // cell centres; each cell is 100 x 100
+            const GANTRY = { cx: 50, cz: -150 };
+            const nearSpawn = (x, z) => SPAWN_POINTS.some(p => Math.hypot(p.x - x, p.z - z) < 12);
+            const place = (mat, x, y, z, w, d, hgt, rot) => {
+                if (nearSpawn(x, z) || !isFreeSpot(x, z, Math.max(w, d) / 2)) return;
+                addBlock(mat, x, y + hgt / 2, z, w, hgt, d, rot);
+            };
+
+            // The tile, in local coordinates (centre 0,0): two container rows with lanes between them,
+            // and a crossing pair in the middle.
+            const tile = [];
+            for (const z of [-30, 30]) {
+                for (let x = -36; x <= 36; x += 14) {
+                    if (mapRand() < 0.2) continue;
+                    tile.push({ x, z, rot: 0, stack: mapRand() < 0.25 });
+                }
+            }
+            tile.push({ x: -20, z: 0, rot: Math.PI / 2, stack: false });
+            tile.push({ x: 20, z: 0, rot: 0, stack: false });
+
+            for (const cz of cells) {
+                for (const cx of cells) {
+                    if (cx === GANTRY.cx && cz === GANTRY.cz) continue;
+                    const turn = Math.floor(mapRand() * 4);   // 0-3 quarter turns
+                    const c = Math.round(Math.cos(turn * Math.PI / 2));
+                    const s = Math.round(Math.sin(turn * Math.PI / 2));
+                    for (const t of tile) {
+                        const x = cx + t.x * c - t.z * s;
+                        const z = cz + t.x * s + t.z * c;
+                        const rot = t.rot + turn * Math.PI / 2;
+                        const mat = mapRand() < 0.5 ? 'containerBlue' : 'containerRed';
+                        place(mat, x, 0, z, 8, 4, 4.5, rot);
+                        if (t.stack) place(mat, x, 4.5, z, 8, 4, 4.5, rot);
+                    }
+                }
+            }
+
+            // Gantry: a raised platform with a stepped ramp (0.7 per step matches the player's step height).
+            const top = 4.2;
+            addBlock('concrete', GANTRY.cx, top / 2, GANTRY.cz, 8, top, 8);
+            for (let k = 0; k < 6; k++) {
+                const stepTop = (k + 1) * 0.7;
+                addBlock('concrete', GANTRY.cx, stepTop / 2, GANTRY.cz + 4.8 + (5 - k) * 1.6, 8, stepTop, 1.6);
+            }
         }
 
         const RIDE_TYPES = {
@@ -2450,13 +2501,39 @@
         let coopOn = false, coopHost = false, coopHudText = '';
         const coopBots = new Map();
         const coopSentHp = new Map();
-        function obstacleAt(x, y, z, margin) {
+        // Static blocks (mesh === null) are bucketed into a grid; moving or destructible obstacles are checked directly.
+        const GRID_CELL = 8;
+        let gridCells = null, gridDyn = [], gridLen = -1;
+        function rebuildObstacleGrid() {
+            gridCells = new Map();
+            gridDyn = [];
+            gridLen = obstacles.length;
             for (const o of obstacles) {
                 if (o.isBot || o.isPlayer) continue;
+                if (o.mesh !== null) { gridDyn.push(o); continue; }
                 const b = o.box;
-                if (x > b.min.x - margin && x < b.max.x + margin && z > b.min.z - margin && z < b.max.z + margin &&
-                    y < b.max.y && y > b.min.y - 0.1) return true;
+                const i0 = Math.floor((b.min.x - 1) / GRID_CELL), i1 = Math.floor((b.max.x + 1) / GRID_CELL);
+                const j0 = Math.floor((b.min.z - 1) / GRID_CELL), j1 = Math.floor((b.max.z + 1) / GRID_CELL);
+                for (let i = i0; i <= i1; i++) {
+                    for (let j = j0; j <= j1; j++) {
+                        const key = i * 100003 + j;
+                        let list = gridCells.get(key);
+                        if (!list) { list = []; gridCells.set(key, list); }
+                        list.push(o);
+                    }
+                }
             }
+        }
+        function obstacleAt(x, y, z, margin) {
+            if (!gridCells || gridLen !== obstacles.length) rebuildObstacleGrid();
+            const hit = o => {
+                const b = o.box;
+                return x > b.min.x - margin && x < b.max.x + margin && z > b.min.z - margin && z < b.max.z + margin &&
+                       y < b.max.y && y > b.min.y - 0.1;
+            };
+            const cell = gridCells.get(Math.floor(x / GRID_CELL) * 100003 + Math.floor(z / GRID_CELL));
+            if (cell) for (const o of cell) if (hit(o)) return true;
+            for (const o of gridDyn) if (hit(o)) return true;
             return false;
         }
         function botCanStand(x, z) {
@@ -3965,7 +4042,7 @@
                 rp._animPhase = (rp._animPhase || 0) + Math.min(1, distance*8) * frameScale * 0.22;
                 animateCharacter(rp.mesh, rp._animPhase, Math.min(1, distance*18),
                     { stance: rp.stance, aiming: rp.aiming, airborne: rp.airborne });
-                rp._animPos = p.clone();
+                if (!rp._animPos) rp._animPos = p.clone(); rp._animPos.copy(p);
             });
             if (localRiderBody) animateCharacter(localRiderBody, performance.now()*0.002, 0.08, { seated: true });
             bots.forEach(b => {
@@ -3976,7 +4053,7 @@
                 b._animPhase = (b._animPhase || 0) + Math.min(1, dist * 8) * frameScale * 0.22;
                 const aiming = performance.now() - (b.lastFireAt || 0) < 900;
                 animateCharacter(b.mesh, b._animPhase, Math.min(1, dist * 18), { stance: b.stance || 'stand', aiming });
-                b._animPos = p.clone();
+                if (!b._animPos) b._animPos = p.clone(); b._animPos.copy(p);
             });
             updateReloadPose();
             updateHandsPose();
