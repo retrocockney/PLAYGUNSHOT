@@ -233,7 +233,7 @@
         .play-btn:hover { background: #fff !important; }
         .st-row, .kb-row, .match-row { text-transform: uppercase; letter-spacing: 1px; font-size: 12px !important; }
             #touch-ui { position: fixed; inset: 0; z-index: 30; display: none; pointer-events: none; touch-action: none; }
-        body.touch-on #touch-ui { display: block; }
+        body.touch-on.touch-live #touch-ui { display: block; }
         #t-look { position: absolute; right: 0; top: 0; width: 55%; height: 100%; pointer-events: auto; touch-action: none; }
         #t-move { position: absolute; left: 24px; bottom: 24px; width: 150px; height: 150px; border-radius: 50%; background: rgba(255,255,255,0.08); border: 2px solid rgba(210,203,180,0.35); pointer-events: auto; touch-action: none; }
         #t-stick { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(210,203,180,0.45); }
@@ -322,6 +322,8 @@
         <button class="play-btn" id="pick-og" style="background:#d6b77a; color:#06121a;">THE OG</button>
         <button class="play-btn" id="pick-mini" style="background:#ff7a1a; color:#06121a;">MINI MADNESS</button>
         <button class="play-btn" id="pick-scrap" style="background:#8a6a40; color:#06121a;">SCRAPYARD</button>
+        <button class="play-btn" id="pick-dino" style="background:#4f8a3a; color:#06121a;">DINO WORLD</button>
+        <button class="play-btn" id="pick-forest" style="background:#2e4a33; color:#d2cbb4;">ABANDONED FOREST</button>
         <button class="play-btn" id="map-back" style="background:#333; color:#fff;">BACK</button>
     </div>
     <div id="pending-panel">
@@ -417,7 +419,7 @@
     <script>
         const SERVER_URL = 'https://liteshot-server.onrender.com';
         // Which map to build: 'og' or 'mini'
-        const ACTIVE_MAP = ['mini', 'scrap'].includes(localStorage.getItem('liteshotMap')) ? localStorage.getItem('liteshotMap') : 'og';
+        const ACTIVE_MAP = ['mini', 'scrap', 'dino', 'forest'].includes(localStorage.getItem('liteshotMap')) ? localStorage.getItem('liteshotMap') : 'og';
         let selectedOnlineMode = sessionStorage.getItem('liteshotOnlineMode') || 'ffa';
         const socket = (typeof io !== 'undefined')
             ? io(SERVER_URL, { autoConnect: false, query: { map: ACTIVE_MAP, mode: selectedOnlineMode } })
@@ -441,7 +443,7 @@
             try { localStorage.setItem('liteshotName', nameInput.value); } catch (err) { /* ignore */ }
         });
 
-        const MAP_NAMES = { og: 'THE OG', mini: 'MINI MADNESS', scrap: 'SCRAPYARD' };
+        const MAP_NAMES = { og: 'THE OG', mini: 'MINI MADNESS', scrap: 'SCRAPYARD', dino: 'DINO WORLD', forest: 'ABANDONED FOREST' };
 
         // ---- PLAY MENU: PVP, Bots, or Challenge ----
         const playMenu = document.getElementById('play-menu');
@@ -491,6 +493,8 @@
             document.getElementById('pick-og').onclick = () => pick('og');
             document.getElementById('pick-mini').onclick = () => pick('mini');
             document.getElementById('pick-scrap').onclick = () => pick('scrap');
+            document.getElementById('pick-dino').onclick = () => pick('dino');
+            document.getElementById('pick-forest').onclick = () => pick('forest');
             document.getElementById('map-back').onclick = () => {
                 mapPanel.style.display = 'none';
                 if (mode === 'wipeout' || mode === 'wipeout-online') wipeoutMenu.style.display = 'flex';
@@ -1014,6 +1018,8 @@
         const scene = new THREE.Scene();
         scene.background = new THREE.Color(0x0a0e17);
         scene.fog = new THREE.FogExp2(0x0a0e17, 0.0025);
+        if (ACTIVE_MAP === 'dino') { scene.background.setHex(0x9fdcf0); scene.fog.color.setHex(0x9fdcf0); }
+        if (ACTIVE_MAP === 'forest') { scene.background.setHex(0x1d2a22); scene.fog.color.setHex(0x1d2a22); scene.fog.density = 0.12; }
 
         const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
         // Separate presentation camera for third-person vehicle driving. The main
@@ -1094,6 +1100,8 @@
         const floorSize = (savedMapForFloor === 'mini' || savedMapForFloor === 'house') ? 300 : 1200;
         const floorGeo = new THREE.PlaneGeometry(floorSize, floorSize);
         const floorMat = new THREE.MeshStandardMaterial({ map: createFloorTexture(), roughness: 0.9, metalness: 0.05 });
+        if (ACTIVE_MAP === 'dino') floorMat.color.setHex(0xa8d672);
+        if (ACTIVE_MAP === 'forest') floorMat.color.setHex(0x3a4a2e);
         const floor = new THREE.Mesh(floorGeo, floorMat);
         floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
         if (savedMapForFloor === 'house') floor.visible = false;
@@ -1195,7 +1203,7 @@
         }
 
         const STEP_H = 0.7;
-        const ARENA = ACTIVE_MAP === 'mini' ? 145 : ACTIVE_MAP === 'scrap' ? 200 : ACTIVE_MAP === 'house' ? 50 : 450;
+        const ARENA = ACTIVE_MAP === 'mini' ? 145 : (ACTIVE_MAP === 'scrap' || ACTIVE_MAP === 'dino' || ACTIVE_MAP === 'forest') ? 200 : ACTIVE_MAP === 'house' ? 50 : 450;
 
         if (ACTIVE_MAP === 'mini') {
             const wallThickness = 2;
@@ -1433,17 +1441,19 @@
             SPAWN_POINTS = ACTIVE_MAP === 'house' ? HOUSE_SPAWNS.map(([i, j]) => ({ x: (i - 12) * HOUSE_CS, z: (j - 9) * HOUSE_CS })) : [];
             for (let k = 0; k < (ACTIVE_MAP === 'house' ? 0 : 5); k++) {
                 const a = (-90 + k * 72) * Math.PI / 180;
-                SPAWN_POINTS.push({ x: Math.cos(a) * (ACTIVE_MAP === 'mini' ? 38 : ACTIVE_MAP === 'scrap' ? 150 : 120), z: Math.sin(a) * (ACTIVE_MAP === 'mini' ? 38 : ACTIVE_MAP === 'scrap' ? 150 : 120) });
+                SPAWN_POINTS.push({ x: Math.cos(a) * (ACTIVE_MAP === 'mini' ? 38 : (ACTIVE_MAP === 'scrap' || ACTIVE_MAP === 'dino' || ACTIVE_MAP === 'forest') ? 150 : 120), z: Math.sin(a) * (ACTIVE_MAP === 'mini' ? 38 : (ACTIVE_MAP === 'scrap' || ACTIVE_MAP === 'dino' || ACTIVE_MAP === 'forest') ? 150 : 120) });
             }
             SAFE_ZONES = SPAWN_POINTS.map(p => [p.x, p.z, ACTIVE_MAP === 'house' ? 3 : 14]);
 
-            if (ACTIVE_MAP === 'house') buildHouse(); else if (ACTIVE_MAP !== 'scrap') {
+            if (ACTIVE_MAP === 'house') buildHouse(); else if (ACTIVE_MAP !== 'scrap' && ACTIVE_MAP !== 'dino' && ACTIVE_MAP !== 'forest') {
             createRoom(0, 0, ACTIVE_MAP === 'mini' ? 22 : 30, ACTIVE_MAP === 'mini' ? 22 : 30, 8);
             createRoom(ACTIVE_MAP === 'mini' ? -62 : -100, ACTIVE_MAP === 'mini' ? -62 : -100, ACTIVE_MAP === 'mini' ? 24 : 35, ACTIVE_MAP === 'mini' ? 24 : 35, 8);
             createRoom(ACTIVE_MAP === 'mini' ? 62 : 100, ACTIVE_MAP === 'mini' ? -62 : -100, ACTIVE_MAP === 'mini' ? 24 : 35, ACTIVE_MAP === 'mini' ? 24 : 35, 8);
             }
 
             if (ACTIVE_MAP === 'scrap') buildScrapyard();
+            if (ACTIVE_MAP === 'dino') { buildDinoWorld(); buildPalms(); }
+            if (ACTIVE_MAP === 'forest') buildForest();
             const barrelSpots = [];
             function addBarrel(x, z) {
                 if (!isFreeSpot(x, z, 0.6)) return;
@@ -1451,7 +1461,7 @@
                 obstacles.push({ mesh: null, box: new THREE.Box3(
                     new THREE.Vector3(x - 0.6, 0, z - 0.6), new THREE.Vector3(x + 0.6, 1.2, z + 0.6)) });
             }
-            for (let c = 0; c < (ACTIVE_MAP === 'house' || ACTIVE_MAP === 'scrap' ? 0 : 240); c++) {
+            for (let c = 0; c < (ACTIVE_MAP === 'house' || ACTIVE_MAP === 'scrap' || ACTIVE_MAP === 'dino' || ACTIVE_MAP === 'forest' ? 0 : 240); c++) {
                 const cx = (mapRand() - 0.5) * 2 * (ARENA - 20);
                 const cz = (mapRand() - 0.5) * 2 * (ARENA - 20);
                 const count = 3 + Math.floor(mapRand() * 4);
@@ -1498,47 +1508,101 @@
             flushBatches();
         }
 
-        // Scrapyard: one hand-made tile, copied into every cell of a 4x4 grid and turned a quarter-turn at random.
-        // Every client uses the same seeded random numbers, so the layout matches in multiplayer.
-        function buildScrapyard() {
-            const cells = [-150, -50, 50, 150];          // cell centres; each cell is 100 x 100
-            const GANTRY = { cx: 50, cz: -150 };
-            const nearSpawn = (x, z) => SPAWN_POINTS.some(p => Math.hypot(p.x - x, p.z - z) < 12);
-            const place = (mat, x, y, z, w, d, hgt, rot) => {
-                if (nearSpawn(x, z) || !isFreeSpot(x, z, Math.max(w, d) / 2)) return;
-                addBlock(mat, x, y + hgt / 2, z, w, hgt, d, rot);
-            };
-
-            // The tile, in local coordinates (centre 0,0): two container rows with lanes between them,
-            // and a crossing pair in the middle.
-            const tile = [];
-            for (const z of [-30, 30]) {
-                for (let x = -36; x <= 36; x += 14) {
-                    if (mapRand() < 0.2) continue;
-                    tile.push({ x, z, rot: 0, stack: mapRand() < 0.25 });
-                }
-            }
-            tile.push({ x: -20, z: 0, rot: Math.PI / 2, stack: false });
-            tile.push({ x: 20, z: 0, rot: 0, stack: false });
-
-            for (const cz of cells) {
-                for (const cx of cells) {
-                    if (cx === GANTRY.cx && cz === GANTRY.cz) continue;
-                    const turn = Math.floor(mapRand() * 4);   // 0-3 quarter turns
-                    const c = Math.round(Math.cos(turn * Math.PI / 2));
-                    const s = Math.round(Math.sin(turn * Math.PI / 2));
-                    for (const t of tile) {
-                        const x = cx + t.x * c - t.z * s;
-                        const z = cz + t.x * s + t.z * c;
-                        const rot = t.rot + turn * Math.PI / 2;
-                        const mat = mapRand() < 0.5 ? 'containerBlue' : 'containerRed';
-                        place(mat, x, 0, z, 8, 4, 4.5, rot);
-                        if (t.stack) place(mat, x, 4.5, z, 8, 4, 4.5, rot);
+        // Dino World: jungle clutter (boulders and fallen logs), and gun colours that suit the theme.
+        const DINO_GUN_COLORS = { Rifle: 0x8a6a3a, Pistol: 0x5c7a3a, Shotgun: 0x6e4a2a, Sniper: 0x3c5a2c,
+                                  Chaingun: 0x7a8a4a, Revolver: 0x9a7a3a, SMG: 0x4f6b35 };
+        function dinoColor(name, color) {
+            return ACTIVE_MAP === 'dino' && DINO_GUN_COLORS[name] !== undefined ? DINO_GUN_COLORS[name] : color;
+        }
+        function buildDinoWorld() {
+            const SLOT = 12, LANE_EVERY = 4;
+            const nearSpawn = (x, z, r) => SPAWN_POINTS.some(p => Math.hypot(p.x - x, p.z - z) < r);
+            const cols = Math.floor((2 * ARENA) / SLOT);
+            for (let i = 0; i < cols; i++) {
+                for (let j = 0; j < cols; j++) {
+                    const x = -ARENA + SLOT / 2 + i * SLOT;
+                    const z = -ARENA + SLOT / 2 + j * SLOT;
+                    if (i % LANE_EVERY === 0 || j % LANE_EVERY === 0) continue;   // lanes
+                    if (nearSpawn(x, z, 14)) continue;
+                    if (mapRand() > 0.3) continue;
+                    if (mapRand() < 0.55) {
+                        const s = 2 + mapRand() * 2;                              // boulder
+                        addBlock('concrete', x, s / 2, z, s, s, s, mapRand() * Math.PI);
+                    } else {                                                      // fallen log
+                        addBlock('wood', x, 0.6, z, 6, 1.2, 1.2, mapRand() < 0.5 ? 0 : Math.PI / 2);
                     }
                 }
             }
+        }
 
-            // Gantry: a raised platform with a stepped ramp (0.7 per step matches the player's step height).
+        // Dino World palm trees: tall trunks (solid) with a crown of fronds, placed on lane crossings.
+        function buildPalm(x, z, s) {
+            const H = 22 * s;
+            const g = new THREE.Group();
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.55 * s, 0.9 * s, H, 8),
+                new THREE.MeshStandardMaterial({ color: 0x7a5a34, roughness: 0.9 }));
+            trunk.position.y = H / 2;
+            g.add(trunk);
+            const leafMat = new THREE.MeshStandardMaterial({ color: 0x2f8a3a, roughness: 0.8, side: THREE.DoubleSide });
+            for (let k = 0; k < 8; k++) {
+                const crown = new THREE.Group();
+                crown.position.y = H;
+                crown.rotation.y = k * Math.PI / 4;
+                crown.rotation.x = -0.5;
+                const frond = new THREE.Mesh(new THREE.BoxGeometry(0.5 * s, 0.12, 11 * s), leafMat);
+                frond.position.z = 5.5 * s;
+                crown.add(frond);
+                g.add(crown);
+            }
+            g.position.set(x, 0, z);
+            scene.add(g);
+            addBlock('wood', x, H / 2, z, 1.6 * s, H, 1.6 * s, 0);
+        }
+        function buildPalms() {
+            const SLOT = 12, LANE_EVERY = 4;
+            const cols = Math.floor((2 * ARENA) / SLOT);
+            for (let i = 0; i < cols; i += LANE_EVERY) {
+                for (let j = 0; j < cols; j += LANE_EVERY) {
+                    const x = -ARENA + SLOT / 2 + i * SLOT;
+                    const z = -ARENA + SLOT / 2 + j * SLOT;
+                    if (SPAWN_POINTS.some(p => Math.hypot(p.x - x, p.z - z) < 16)) continue;
+                    if (mapRand() < 0.5) continue;
+                    buildPalm(x, z, 0.9 + mapRand() * 0.4);
+                }
+            }
+        }
+
+        // Scrapyard: an even, dense scatter of containers over the whole arena, with straight lanes every 48 units.
+        // Every client uses the same seeded random numbers, so the layout matches in multiplayer.
+        function buildScrapyard() {
+            const SLOT = 12;                                   // grid cell size
+            const LANE_EVERY = 4;                              // every 4th row and column is an open lane
+            const GANTRY = { cx: -140, cz: 140 };
+            const nearSpawn = (x, z, r) => SPAWN_POINTS.some(p => Math.hypot(p.x - x, p.z - z) < r);
+            const nearGantry = (x, z) => x > GANTRY.cx - 7 && x < GANTRY.cx + 7 && z > GANTRY.cz - 7 && z < GANTRY.cz + 15;
+            const place = (mat, x, y, z, w, d, hgt, rot) => addBlock(mat, x, y + hgt / 2, z, w, hgt, d, rot);
+
+            const cols = Math.floor((2 * ARENA) / SLOT);
+            for (let i = 0; i < cols; i++) {
+                for (let j = 0; j < cols; j++) {
+                    const x = -ARENA + SLOT / 2 + i * SLOT;
+                    const z = -ARENA + SLOT / 2 + j * SLOT;
+                    if (i % LANE_EVERY === 0 || j % LANE_EVERY === 0) continue;   // lanes
+                    if (nearSpawn(x, z, 14) || nearGantry(x, z)) continue;
+                    if (mapRand() > 0.42) continue;                               // even density
+                    const roll = mapRand();
+                    if (roll < 0.15) {                                             // small crate
+                        place('wood', x, 0, z, 2.5, 2.5, 2.5, 0);
+                        continue;
+                    }
+                    const rot = mapRand() < 0.5 ? 0 : Math.PI / 2;
+                    const mat = mapRand() < 0.5 ? 'containerBlue' : 'containerRed';
+                    place(mat, x, 0, z, 8, 4, 4.5, rot);
+                    if (roll > 0.85) place(mat, x, 4.5, z, 8, 4, 4.5, rot);       // stacked pair
+                }
+            }
+
+            // Gantry: a raised platform in the north-west corner with a stepped ramp (0.7 per step).
             const top = 4.2;
             addBlock('concrete', GANTRY.cx, top / 2, GANTRY.cz, 8, top, 8);
             for (let k = 0; k < 6; k++) {
@@ -1560,7 +1624,175 @@
         ridePromptEl.style.cssText = 'position:fixed;left:50%;bottom:140px;transform:translateX(-50%);color:#fff0c7;background:rgba(8,12,18,.78);border:1px solid rgba(255,220,150,.55);border-radius:9px;padding:12px 18px;font:bold 14px sans-serif;letter-spacing:1.5px;text-shadow:0 2px 5px #000;display:none;pointer-events:none;z-index:6;box-shadow:0 8px 30px #0008;';
         document.body.appendChild(ridePromptEl);
 
+        // Abandoned Forest: dense trees over the whole arena, with lanes and a clear area around each spawn.
+        // Trees are solid trunks with canopies. Every client uses the same seeded random numbers.
+        function buildForestTree(x, z, s) {
+            const H = 10 * s + 4;
+            addBlock('wood', x, H / 2, z, 1.2 * s, H, 1.2 * s, 0);
+            const leafMat = new THREE.MeshStandardMaterial({ color: 0x1f4a24, roughness: 0.9 });
+            const low = new THREE.Mesh(new THREE.ConeGeometry(3.4 * s, 8 * s, 8), leafMat);
+            low.position.set(x, H - 2.5 * s, z);
+            const top = new THREE.Mesh(new THREE.ConeGeometry(2.2 * s, 6 * s, 8), leafMat);
+            top.position.set(x, H + 1.5 * s, z);
+            scene.add(low, top);
+        }
+        function buildForest() {
+            const SLOT = 12, LANE_EVERY = 4;
+            const nearSpawn = (x, z, r) => SPAWN_POINTS.some(p => Math.hypot(p.x - x, p.z - z) < r);
+            const cols = Math.floor((2 * ARENA) / SLOT);
+            for (let i = 0; i < cols; i++) {
+                for (let j = 0; j < cols; j++) {
+                    const x = -ARENA + SLOT / 2 + i * SLOT;
+                    const z = -ARENA + SLOT / 2 + j * SLOT;
+                    if (i % LANE_EVERY === 0 || j % LANE_EVERY === 0) continue;   // lanes
+                    if (nearSpawn(x, z, 14)) continue;
+                    if (mapRand() > 0.4) continue;
+                    if (mapRand() < 0.1) {
+                        addBlock('wood', x, 0.6, z, 6, 1.2, 1.2, mapRand() < 0.5 ? 0 : Math.PI / 2);   // fallen log
+                    } else {
+                        buildForestTree(x + (mapRand() - 0.5) * 3, z + (mapRand() - 0.5) * 3, 0.8 + mapRand() * 0.5);
+                    }
+                }
+            }
+        }
+
+        // Dino World rides. 'base' decides seat and camera layout; the rest is each dinosaur's own tuning.
+        // Attack damage stays at or under the server's melee cap (40) so online hits are accepted.
+        const DINO_TYPES = {
+            raptor:      { base: 'motorbike', label: 'RAPTOR',      speed: 0.46, lift: 1.6, jumpPower: 0.46, ramDamage: 18, color: 0x5a7a3a, attack: 'bite',  range: 3.6, damage: 40, cooldown: 600  },
+            triceratops: { base: 'jeep',      label: 'TRICERATOPS', speed: 0.30, lift: 0.9, jumpPower: 0.30, ramDamage: 45, color: 0x7a7a5a, attack: 'spit',  damage: 40, cooldown: 2200 },
+            trex:        { base: 'tank',      label: 'T-REX',       speed: 0.22, lift: 0.6, jumpPower: 0.22, ramDamage: 90, color: 0x4f6a3a, attack: 'bite',  range: 6,   damage: 40, cooldown: 1000 }
+        };
+        const dinoProjectiles = [];
+        // Everything a dinosaur can hurt: living bots and other players.
+        function dinoTargets() {
+            const out = [];
+            for (const bot of bots) if (bot.mesh && bot.health > 0) out.push({ pos: bot.mesh.position, bot });
+            for (const id in remotePlayers) {
+                const rp = remotePlayers[id];
+                if (rp && rp.mesh) out.push({ pos: rp.mesh.position, id });
+            }
+            return out;
+        }
+        function dinoHurt(t, dmg, label) {
+            if (!t.bot) { netEmit('hitPlayer', { targetId: t.id, damage: dmg, weapon: 'Melee' }); return; }
+            const bot = t.bot;
+            bot.health -= dmg;
+            if (bot.health <= 0) {
+                playSound('kill');
+                addKillfeedEntry(localPlayerName, bot.name, label);
+                showHitMarker(true);
+                onObjectiveEvent('botKill', { weapon: label });
+                despawnCharacter(bot.mesh, bot.meshCore);
+                kills++; updateHUD();
+                if (!wipeoutMode) setTimeout(() => { const sp = randomOpenSpot(); spawnBot(bot.isShooter, sp.x, sp.z, sp.y); }, 4000);
+            } else {
+                playSound('hit');
+                showHitMarker(false);
+            }
+        }
+        function dinoForward(v) {
+            return new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), v.group.rotation.y);
+        }
+        function dinoBite(v) {
+            const d = DINO_TYPES[v.kind];
+            const origin = v.group.position, fwd = dinoForward(v);
+            for (const t of dinoTargets()) {
+                const dx = t.pos.x - origin.x, dz = t.pos.z - origin.z;
+                const dist = Math.hypot(dx, dz);
+                if (dist > d.range || dist < 0.01) continue;
+                if ((fwd.x * dx + fwd.z * dz) / dist < 0.5) continue;      // 120-degree cone in front
+                dinoHurt(t, d.damage, d.label);
+            }
+        }
+        function dinoFireball(v) {
+            const d = DINO_TYPES[v.kind];
+            const fwd = dinoForward(v);
+            const pos = v.group.position.clone().add(new THREE.Vector3(0, 2.6, 0)).addScaledVector(fwd, 3.2);
+            const ball = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff7a1a }));
+            ball.position.copy(pos);
+            scene.add(ball);
+            dinoProjectiles.push({ mesh: ball, vel: fwd.clone().multiplyScalar(0.9), life: 3, damage: d.damage, label: d.label });
+        }
+        function updateDinoProjectiles(dt) {
+            for (let i = dinoProjectiles.length - 1; i >= 0; i--) {
+                const p = dinoProjectiles[i];
+                p.life -= dt / 60;
+                p.mesh.position.addScaledVector(p.vel, dt);
+                const x = p.mesh.position.x, y = p.mesh.position.y, z = p.mesh.position.z;
+                let boom = p.life <= 0 || y < 0.2 || obstacleAt(x, y, z, 0.2);
+                if (!boom) {
+                    for (const t of dinoTargets()) {
+                        if (Math.hypot(t.pos.x - x, t.pos.z - z) < 2.2) { dinoHurt(t, p.damage, p.label); boom = true; break; }
+                    }
+                }
+                if (!boom && !ride && Math.hypot(camera.position.x - x, camera.position.z - z) < 2 && Math.abs(camera.position.y - y) < 2.5) {
+                    damagePlayer(25, null, 'Fireball');
+                    boom = true;
+                }
+                if (boom) {
+                    scene.remove(p.mesh);
+                    p.mesh.geometry.dispose();
+                    p.mesh.material.dispose();
+                    dinoProjectiles.splice(i, 1);
+                }
+            }
+        }
+        function dinoAttack(v) {
+            const d = DINO_TYPES[v.kind];
+            const now = performance.now();
+            if (now < (v.attackReadyAt || 0)) return;
+            v.attackReadyAt = now + d.cooldown;
+            if (d.attack === 'spit') dinoFireball(v); else dinoBite(v);
+        }
+
+        // Dino World: each ride is a dinosaur. Handling, seats and damage still come from the vehicle it replaces:
+        // jeep -> triceratops, motorbike -> raptor, tank -> T-rex.
+        function makeDinoMesh(type, color) {
+            const g = new THREE.Group();
+            const body = new THREE.Group();
+            body.rotation.y = Math.PI;   // the model's head is built toward +z; flip it so the front faces -z like the vehicles
+            g.add(body);
+            const skin = new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.05 });
+            const belly = new THREE.MeshStandardMaterial({ color: 0xc9b98a, roughness: 0.8 });
+            const dark = new THREE.MeshStandardMaterial({ color: 0x2a2a22, roughness: 0.9 });
+            const bone = new THREE.MeshStandardMaterial({ color: 0xe6dcc2, roughness: 0.6 });
+            const part = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => {
+                const m = new THREE.Mesh(geo, mat);
+                m.position.set(x, y, z);
+                m.rotation.set(rx, ry, rz);
+                m.castShadow = !LOW_END;
+                body.add(m);
+                return m;
+            };
+            if (type === 'triceratops') {                                   // triceratops
+                part(new THREE.BoxGeometry(1.9, 1.1, 3.0), skin, 0, 1.05, 0);
+                part(new THREE.BoxGeometry(1.6, 0.4, 2.6), belly, 0, 0.6, 0);
+                for (const sx of [-0.7, 0.7]) for (const sz of [-1.0, 1.0]) part(new THREE.BoxGeometry(0.5, 0.9, 0.5), skin, sx, 0.45, sz);
+                part(new THREE.BoxGeometry(1.5, 1.3, 1.4), skin, 0, 1.25, 2.2);
+                part(new THREE.BoxGeometry(2.2, 1.1, 0.2), belly, 0, 1.65, 1.45, -0.3);   // frill
+                for (const sx of [-0.5, 0.5]) part(new THREE.ConeGeometry(0.12, 0.9, 6), bone, sx, 1.45, 2.95, Math.PI / 2 - 0.4);
+                part(new THREE.BoxGeometry(0.8, 0.7, 1.6), skin, 0, 1.0, -2.2);           // tail
+            } else if (type === 'raptor') {                       // raptor
+                part(new THREE.BoxGeometry(0.9, 0.8, 2.2), skin, 0, 1.0, 0);
+                part(new THREE.BoxGeometry(0.6, 0.6, 0.9), skin, 0, 1.3, 1.3);           // neck and head
+                part(new THREE.BoxGeometry(0.45, 0.3, 0.8), belly, 0, 1.15, 1.85);       // jaw
+                part(new THREE.BoxGeometry(0.5, 0.4, 1.8), skin, 0, 0.95, -1.7);         // tail
+                for (const sx of [-0.3, 0.3]) for (const sz of [-0.35, 0.35]) part(new THREE.BoxGeometry(0.22, 0.8, 0.22), dark, sx, 0.4, sz);
+                part(new THREE.BoxGeometry(0.1, 0.12, 0.12), bone, 0.3, 1.45, 1.6);     // eye
+            } else {                                                 // T-rex
+                part(new THREE.BoxGeometry(2.4, 1.4, 4.2), skin, 0, 1.5, 0);
+                part(new THREE.BoxGeometry(1.5, 1.3, 1.8), skin, 0, 2.2, 2.8);           // head
+                part(new THREE.BoxGeometry(1.3, 0.4, 1.6), belly, 0, 1.75, 3.0);         // jaw
+                for (let t = 0; t < 4; t++) part(new THREE.ConeGeometry(0.07, 0.25, 4), bone, -0.5 + t * 0.33, 1.85, 3.9, Math.PI / 2);
+                part(new THREE.BoxGeometry(1.2, 1.0, 2.4), skin, 0, 1.3, -3.0);         // tail
+                for (const sx of [-0.9, 0.9]) part(new THREE.BoxGeometry(0.4, 0.5, 0.5), skin, sx, 1.7, 1.0);   // tiny arms
+                for (const sx of [-0.9, 0.9]) for (const sz of [-1.1, 1.1]) part(new THREE.BoxGeometry(0.9, 1.6, 0.9), skin, sx, 0.8, sz);
+            }
+            return g;
+        }
         function makeVehicleMesh(type, color) {
+            if (ACTIVE_MAP === 'dino') return makeDinoMesh(type, color);
             const g = new THREE.Group();
             const paint = new THREE.MeshStandardMaterial({ color, roughness: 0.48, metalness: 0.42 });
             const trim = new THREE.MeshStandardMaterial({ color: 0x171c20, roughness: 0.72, metalness: 0.25 });
@@ -1640,17 +1872,19 @@
             g.userData.wheels=wheelSet; g.userData.doors=doorHinges;
             return g;
         }
-        function spawnVehicle(type, x, z, id) {
-            const def = RIDE_TYPES[type];
-            const group = makeVehicleMesh(type, def.color);
+        function spawnVehicle(kind, x, z, id) {
+            const dino = DINO_TYPES[kind];
+            const def = dino || RIDE_TYPES[kind];
+            const group = makeVehicleMesh(kind, def.color);
             group.position.set(x, 0, z);
             scene.add(group);
-            vehicles.push({ id, type, label:def.label, speed:def.speed, lift:def.lift, ramDamage:def.ramDamage,
+            vehicles.push({ id, type: dino ? dino.base : kind, kind: dino ? kind : null, label: def.label,
+                speed: def.speed, lift: def.lift, jumpPower: def.jumpPower, ramDamage: def.ramDamage,
                 group, home:{x,z}, riderId:null, curSpeed:0, wheelSpin:0, steering:0, doorOpen:0, health:100, maxHealth:100, verticalSpeed:0 });
         }
         function buildRideables() {
             vehicles.forEach(v=>scene.remove(v.group)); vehicles.length=0;
-            const plan=['jeep','jeep','motorbike','motorbike','tank'];
+            const plan = ACTIVE_MAP === 'forest' ? [] : ACTIVE_MAP === 'dino' ? ['triceratops','triceratops','raptor','raptor','trex'] : ['jeep','jeep','motorbike','motorbike','tank'];
             plan.forEach((type,i)=>{ let x=(i-2)*15,z=18; try{const sp=randomOpenSpot();x=sp.x;z=sp.z;}catch(err){} spawnVehicle(type,x,z,'veh'+i); });
         }
 
@@ -1680,10 +1914,10 @@
             weather.timer+=dt;
             if(weather.timer>95){weather.timer=0;weather.mode=['clear','rain','fog','storm'][Math.floor(Math.random()*4)];}
             const storm=weather.mode==='storm', wet=weather.mode==='rain'||storm, foggy=weather.mode==='fog';
-            rain.visible=wet; scene.fog.density=foggy?.012:wet?.0045:.0025;
+            rain.visible=wet; scene.fog.density=ACTIVE_MAP==='forest'?.12:foggy?.012:wet?.0045:.0025;
             const bg=storm?0x101827:foggy?0x78828a:wet?0x182638:0x05070d;
-            scene.background.lerp(new THREE.Color(bg),Math.min(1,dt*.35));
-            scene.fog.color.lerp(new THREE.Color(bg),Math.min(1,dt*.35));
+            scene.background.lerp(new THREE.Color(ACTIVE_MAP === 'dino' ? 0x9fdcf0 : ACTIVE_MAP === 'forest' ? 0x1d2a22 : bg),Math.min(1,dt*.35));
+            scene.fog.color.lerp(new THREE.Color(ACTIVE_MAP === 'dino' ? 0x9fdcf0 : ACTIVE_MAP === 'forest' ? 0x1d2a22 : bg),Math.min(1,dt*.35));
             dirLight.intensity=storm?.28:foggy?.5:wet?.48:.7;
             if(wet){const a=rain.geometry.attributes.position;for(let i=0;i<rainCount;i++){a.array[i*3+1]-=dt*(storm?30:22);if(a.array[i*3+1]<0){a.array[i*3+1]=24+Math.random()*8;a.array[i*3]=camera.position.x+(Math.random()-.5)*90;a.array[i*3+2]=camera.position.z+(Math.random()-.5)*90;}}a.needsUpdate=true;rain.position.set(camera.position.x,0,camera.position.z);}
             if(storm && Math.random()<dt*.018) { dirLight.intensity=2.2; setTimeout(()=>{if(weather.mode==='storm')dirLight.intensity=.28;},90); }
@@ -1802,11 +2036,13 @@
             }
             v.group.add(localRiderBody);
             netEmit('mountVehicle',{id:v.id});
-            const start=camera.position.clone(), end=vehicleSeatWorld(v);
-            rideTransition={kind:'enter',vehicle:v,from:start,to:end,started:performance.now(),duration:1050,startYaw:yaw};
-            v.doorOpen=v.type==='motorbike'?0:1;
+            const end=vehicleSeatWorld(v);
+            camera.position.copy(end);
+            rideTransition=null;
+            rideCamera.userData.followingRide = true;
+            v.doorOpen=0;
             currentWeaponMesh&&(currentWeaponMesh.visible=false);
-            showAnnouncement('CLIMBING INTO '+v.type.toUpperCase());
+            showAnnouncement('DRIVE  •  PRESS '+keyLabel(KEYS.mount)+' TO EXIT');
         }
         function findSafeVehicleExit(v){
             const sideDist=v.type==='tank'?2.65:(v.type==='jeep'?1.75:1.25);
@@ -1829,12 +2065,12 @@
         }
         function dismountRide(died){
             const v=ride; if(!v||rideTransition)return;
-            const seat=camera.position.clone();
             const exit=findSafeVehicleExit(v);
-            rideTransition={kind:'exit',vehicle:v,from:seat,to:exit,started:performance.now(),duration:900,startYaw:yaw,died};
-            v.doorOpen=v.type==='motorbike'?0:1;
+            v.doorOpen=0;
             v.curSpeed=0;
             if(died){v.group.position.set(v.home.x,0,v.home.z);}
+            camera.position.copy(exit);
+            finishDismount(v,!!died);
         }
         function finishDismount(v,died){
             ride=null; rideTransition=null;
@@ -2654,7 +2890,7 @@
         function makeBotWeaponMesh(type) {
             const w = WEAPON_TYPES[type];
             const g = new THREE.Group();
-            const mat = new THREE.MeshStandardMaterial({ color: w.color, roughness: 0.3, metalness: 0.6 });
+            const mat = new THREE.MeshStandardMaterial({ color: dinoColor(type, w.color), roughness: 0.3, metalness: 0.6 });
             const dark = new THREE.MeshStandardMaterial({ color: 0x33363a, roughness: 0.6, metalness: 0.5 });
             (w.parts || []).forEach((part, idx) => {
                 const m = new THREE.Mesh(new THREE.BoxGeometry(...part.size), idx === 0 ? dark : mat);
@@ -2885,7 +3121,7 @@
                 return;
             }
             if (hasInput) {
-                const maxSp = prone ? 0.025 : (crouching ? 0.06 : (isSprinting ? 0.30 : 0.12));
+                const maxSp = prone ? 0.025 : (crouching ? 0.06 : (isSprinting ? 0.30 : (ACTIVE_MAP === 'forest' ? 0.096 : 0.12)));
                 const accel = grounded ? 0.2 : 0.035;
                 const adjustedAccel = 1 - Math.pow(1 - accel, frameScale);
                 pvx += (inX * maxSp - pvx) * adjustedAccel;
@@ -3056,7 +3292,7 @@
         function makeWeapon(type) {
             const w = WEAPON_TYPES[type];
             return { name: w.name, ammo: w.magSize, maxAmmo: w.magSize, reserve: w.reserve, damage: w.damage,
-                     range: w.range, pellets: w.pellets, parts: w.parts, color: w.color,
+                     range: w.range, pellets: w.pellets, parts: w.parts, color: dinoColor(type, w.color),
                      fireRate: w.fireRate, soundKey: w.soundKey,
                      spinUpMs: w.spinUpMs, spinMs: w.spinUpMs ? 0 : undefined, nextShotAt: 0, heat: 0, overheatUntil: 0, auto: !!w.auto };
         }
@@ -3941,7 +4177,7 @@
                 else {
                     const feet = camera.position.y - eyeHeight;
                     const lift = ride ? ride.lift : 0;
-                    if (feet <= getFloorHeight(camera.position.x, camera.position.z, feet) + lift + 0.1) verticalVelocity = (ACTIVE_MAP === 'house' ? 0.251 : 0.344);
+                    if (feet <= getFloorHeight(camera.position.x, camera.position.z, feet) + lift + 0.1) verticalVelocity = (ride && ride.jumpPower ? ride.jumpPower : (ACTIVE_MAP === 'house' ? 0.251 : 0.344)) * (ACTIVE_MAP === 'forest' ? 0.922 : 1);
                     else if (!ride) tryWallJump();
                 }
             }
@@ -3991,6 +4227,7 @@
             if (!weapon) return;
 
             if (e.button === 0) {
+                if (ride && ride.kind) { dinoAttack(ride); fireHeld = false; return; }
                 if (ride && ride.type === 'tank') { fireTankShell(); return; }
                 if (ride && ride.type !== 'motorbike') { fireHeld = false; return; }
                 if (weapon.spinUpMs !== undefined) { fireHeld = true; return; }
@@ -4108,7 +4345,11 @@
                 if (SETTINGS.showFps) fpsEl.innerText = Math.round(fpsFrames * 1000 / (nowMs - fpsSince)) + ' FPS';
                 fpsFrames = 0; fpsSince = nowMs;
             }
+            const touchLive = SETTINGS.mobile && gameStarted && !paused && !waitingForPlayers &&
+                              document.getElementById('pause-menu').style.display !== 'flex';
+            if (document.body.classList.contains('touch-live') !== touchLive) document.body.classList.toggle('touch-live', touchLive);
             if (waitingForPlayers) { moveForward = moveBackward = moveLeft = moveRight = false; fireHeld = false; }
+            updateDinoProjectiles(frameScale);
             updateMatchTimer();
             const frameDt=Math.min(.05,Math.max(.001,(frameNow-(animate._weatherAt||frameNow))/1000)); updateWeather(frameDt); animate._weatherAt=frameNow;
             ragdolls.forEach(r=>{if(!r.group.parent)return;r.vy-=.012*frameScale;r.group.position.y+=r.vy*frameScale;if(r.group.position.y<.12){r.group.position.y=.12;r.vy=Math.max(0,-r.vy*.18);r.group.rotation.z+=(Math.PI/2-r.group.rotation.z)*.12*frameScale;}r.group.rotation.x+=r.spin*frameScale;r.life-=frameDt;});
