@@ -247,6 +247,9 @@
         #t-sprint { right: 110px; bottom: 236px; }
         #t-menu { top: 12px; right: 12px; width: 64px; height: 40px; border-radius: 6px; }
         #waiting-screen { position: fixed; inset: 0; z-index: 35; background: rgba(5,8,12,0.94); align-items: center; justify-content: center; color: #d2cbb4; font: bold 28px Arial, sans-serif; letter-spacing: 4px; }
+        #hp-track, #veh-track { width: 200px; height: 8px; background: rgba(0,0,0,0.55); border: 1px solid rgba(210,203,180,0.35); border-radius: 3px; margin-bottom: 8px; overflow: hidden; }
+        #hp-fill, #veh-fill { height: 100%; width: 100%; background: #b5543f; transition: width 0.15s linear; }
+        #veh-fill { background: #c9a24a; }
 </style>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 </head>
@@ -393,6 +396,8 @@
     <div id="coords">X: 0.0   H: 0.0   Z: 0.0</div>
     <div id="hud">
         <div id="health-bar">HP: 100</div>
+        <div id="hp-track"><div id="hp-fill"></div></div>
+        <div id="veh-track" style="display:none;"><div id="veh-fill"></div></div>
         <div id="ammo-display">AMMO: -- / --</div>
         <div id="grenade-display">GRENADES [G]: 3</div>
         <div style="font-size: 11px; color: #555; margin-bottom: 4px; border-top: 1px solid #222; padding-top: 4px; letter-spacing: 1px;">LOADOUT</div>
@@ -2823,6 +2828,25 @@
 
         const HEADSHOT_MULT = 2.5;
         const activeBullets = [];
+        // Crashing (a sudden stop) hurts the vehicle, and the bar for the ride you're in is kept up to date.
+        let lastRideSpeed = 0;
+        function updateVehicleCrash() {
+            const bar = document.getElementById('veh-track');
+            if (!ride) { lastRideSpeed = 0; bar.style.display = 'none'; return; }
+            const sp = Math.abs(ride.curSpeed || 0);
+            const drop = lastRideSpeed - sp;
+            if (drop > 0.08) damageVehicle(ride, drop * 220);
+            lastRideSpeed = sp;
+            bar.style.display = 'block';
+            document.getElementById('veh-fill').style.width = Math.max(0, ride.health / ride.maxHealth * 100) + '%';
+        }
+        // Distance from a point to the bullet's path this frame, so fast bullets can't skip past targets.
+        function segPoint(a, b, p) {
+            const ab = b.clone().sub(a);
+            const len2 = ab.lengthSq();
+            const t = len2 > 0 ? Math.max(0, Math.min(1, p.clone().sub(a).dot(ab) / len2)) : 0;
+            return a.clone().addScaledVector(ab, t).distanceTo(p);
+        }
         function spawnBullet(origin, direction, weapon) {
             const bGeo = new THREE.BoxGeometry(0.1, 0.1, 0.6);
             const bMat = new THREE.MeshBasicMaterial({ color: weapon.color });
@@ -3482,6 +3506,9 @@
             }
             lastKillCount = kills;
             healthEl.innerText = `HP: ${playerHealth}`;
+            const hpFill = document.getElementById('hp-fill');
+            hpFill.style.width = Math.max(0, Math.min(100, playerHealth)) + '%';
+            hpFill.style.background = playerHealth < 30 ? '#e0402a' : '#b5543f';
             const w = inventory[activeSlot];
             if (w) {
                 ammoEl.innerText = `AMMO: ${w.ammo} / ${w.reserve}`;
@@ -4393,6 +4420,7 @@
                               document.getElementById('pause-menu').style.display !== 'flex';
             if (document.body.classList.contains('touch-live') !== touchLive) document.body.classList.toggle('touch-live', touchLive);
             if (waitingForPlayers) { moveForward = moveBackward = moveLeft = moveRight = false; fireHeld = false; }
+            updateVehicleCrash();
             updateDinoProjectiles(frameScale);
             updateMatchTimer();
             const frameDt=Math.min(.05,Math.max(.001,(frameNow-(animate._weatherAt||frameNow))/1000)); updateWeather(frameDt); animate._weatherAt=frameNow;
@@ -4453,16 +4481,18 @@
 
             for (let i = activeBullets.length - 1; i >= 0; i--) {
                 const b = activeBullets[i];
+                const from = b.mesh.position.clone();
                 b.mesh.position.add(b.direction);
+                const seg = p => segPoint(from, b.mesh.position, p);
                 b.distanceTraveled += b.direction.length();
 
                 let hitDetected = false;
-                for(let di=destructibles.length-1;di>=0;di--){const d=destructibles[di];if(!d.mesh.visible)continue;if(b.mesh.position.distanceTo(d.mesh.position)<d.radius){hitDetected=true;d.health-=b.damage;if(d.health<=0){if(d.explosive){const exPos=d.mesh.position.clone();for(const bot of bots){if(bot.health>0&&bot.mesh.position.distanceTo(exPos)<7){bot.health-=75;if(bot.health<=0){despawnCharacter(bot.mesh,bot.meshCore);onObjectiveEvent('botKill',{weapon:'Explosive barrel'});}}}const boom=new THREE.Mesh(new THREE.SphereGeometry(2.4,12,10),new THREE.MeshBasicMaterial({color:0xff8a32,transparent:true,opacity:.45}));boom.position.copy(exPos);scene.add(boom);setTimeout(()=>scene.remove(boom),180);}scene.remove(d.mesh);const oi=obstacles.findIndex(o=>o.mesh===d.mesh);if(oi>=0)obstacles.splice(oi,1);destructibles.splice(di,1);}else{d.mesh.scale.multiplyScalar(.82);d.mesh.material.transparent=true;d.mesh.material.opacity=Math.max(.18,d.health/55);}break;}}
-                if(!hitDetected){for(const v of vehicles){if(v.health>0&&b.mesh.position.distanceTo(v.group.position)<(v.type==='tank'?2.4:1.8)){hitDetected=true;damageVehicle(v,b.damage*.7);break;}}}
+                for(let di=destructibles.length-1;di>=0;di--){const d=destructibles[di];if(!d.mesh.visible)continue;if(seg(d.mesh.position)<d.radius){hitDetected=true;d.health-=b.damage;if(d.health<=0){if(d.explosive){const exPos=d.mesh.position.clone();for(const bot of bots){if(bot.health>0&&bot.mesh.position.distanceTo(exPos)<7){bot.health-=75;if(bot.health<=0){despawnCharacter(bot.mesh,bot.meshCore);onObjectiveEvent('botKill',{weapon:'Explosive barrel'});}}}const boom=new THREE.Mesh(new THREE.SphereGeometry(2.4,12,10),new THREE.MeshBasicMaterial({color:0xff8a32,transparent:true,opacity:.45}));boom.position.copy(exPos);scene.add(boom);setTimeout(()=>scene.remove(boom),180);}scene.remove(d.mesh);const oi=obstacles.findIndex(o=>o.mesh===d.mesh);if(oi>=0)obstacles.splice(oi,1);destructibles.splice(di,1);}else{d.mesh.scale.multiplyScalar(.82);d.mesh.material.transparent=true;d.mesh.material.opacity=Math.max(.18,d.health/55);}break;}}
+                if(!hitDetected){for(const v of vehicles){if(v.health>0&&seg(v.group.position.clone().add(new THREE.Vector3(0, 1.1, 0)))<(v.type==='tank'?2.6:2.0)){hitDetected=true;damageVehicle(v,b.damage*.7);break;}}}
                 bots.forEach(bot => {
                     const headPos = new THREE.Vector3(bot.mesh.position.x, bot.mesh.position.y + 1.55, bot.mesh.position.z);
-                    const headHit = bot.health > 0 && b.mesh.position.distanceTo(headPos) < 0.45;
-                    if (!hitDetected && bot.health > 0 && (headHit || b.mesh.position.distanceTo(bot.mesh.position) < 1.2)) {
+                    const headHit = bot.health > 0 && seg(headPos) < 0.45;
+                    if (!hitDetected && bot.health > 0 && (headHit || seg(new THREE.Vector3(bot.mesh.position.x, bot.mesh.position.y + 1.0, bot.mesh.position.z)) < 1.0)) {
                         hitDetected = true;
                         bot.health -= headHit ? Math.round(b.damage * HEADSHOT_MULT) : b.damage;
                         playSound('hit');
@@ -4488,8 +4518,8 @@
                     const horizontal2 = dx*dx + dz*dz;
                     const headY = rp.mesh.position.y + 1.62;
                     const torsoY = rp.mesh.position.y + 1.08;
-                    const headHit = horizontal2 < 0.19 && Math.abs(b.mesh.position.y-headY) < 0.23;
-                    const torsoHit = horizontal2 < 0.16 && b.mesh.position.y > rp.mesh.position.y + 0.48 && b.mesh.position.y < rp.mesh.position.y + 1.48;
+                    const headHit = seg(new THREE.Vector3(rp.mesh.position.x, headY, rp.mesh.position.z)) < 0.3;
+                    const torsoHit = seg(new THREE.Vector3(rp.mesh.position.x, torsoY, rp.mesh.position.z)) < 0.4;
                     if (headHit || torsoHit) {
                         hitDetected = true;
                         netEmit('hitPlayer', { targetId: id, damage: headHit ? Math.round(b.damage * HEADSHOT_MULT) : b.damage, weapon: b.weaponName });
