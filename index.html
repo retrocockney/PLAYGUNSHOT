@@ -886,6 +886,11 @@
         });
 
         socket.on('playerDown', (d) => {
+            const vKill = vehicles.find(v => v.destroyedByMe && v.riderAtDestroy === d.victimId && performance.now() - v.destroyedByMe < 20000);
+            if (vKill) {
+                vKill.destroyedByMe = 0;
+                if (d.killerId !== socket.id) { kills++; updateHUD(); addKillfeedEntry(localPlayerName, d.victimName, 'VEHICLE'); }
+            }
             const victimRp = remotePlayers[d.victimId];
             if (d.victimId !== socket.id && victimRp) {
                 victimRp.dead = true;
@@ -4488,7 +4493,7 @@
 
                 let hitDetected = false;
                 for(let di=destructibles.length-1;di>=0;di--){const d=destructibles[di];if(!d.mesh.visible)continue;if(seg(d.mesh.position)<d.radius){hitDetected=true;d.health-=b.damage;if(d.health<=0){if(d.explosive){const exPos=d.mesh.position.clone();for(const bot of bots){if(bot.health>0&&bot.mesh.position.distanceTo(exPos)<7){bot.health-=75;if(bot.health<=0){despawnCharacter(bot.mesh,bot.meshCore);onObjectiveEvent('botKill',{weapon:'Explosive barrel'});}}}const boom=new THREE.Mesh(new THREE.SphereGeometry(2.4,12,10),new THREE.MeshBasicMaterial({color:0xff8a32,transparent:true,opacity:.45}));boom.position.copy(exPos);scene.add(boom);setTimeout(()=>scene.remove(boom),180);}scene.remove(d.mesh);const oi=obstacles.findIndex(o=>o.mesh===d.mesh);if(oi>=0)obstacles.splice(oi,1);destructibles.splice(di,1);}else{d.mesh.scale.multiplyScalar(.82);d.mesh.material.transparent=true;d.mesh.material.opacity=Math.max(.18,d.health/55);}break;}}
-                if(!hitDetected){for(const v of vehicles){if(v.health>0&&seg(v.group.position.clone().add(new THREE.Vector3(0, 1.1, 0)))<(v.type==='tank'?2.6:2.0)){hitDetected=true;damageVehicle(v,b.damage*.7);break;}}}
+                if(!hitDetected){for(const v of vehicles){if(v.health>0&&seg(v.group.position.clone().add(new THREE.Vector3(0, 1.1, 0)))<(v.type==='tank'?2.6:2.0)){hitDetected=true;damageVehicle(v,b.damage*.7);if(v.health<=0){v.destroyedByMe=performance.now();v.riderAtDestroy=v.riderId;}break;}}}
                 bots.forEach(bot => {
                     const headPos = new THREE.Vector3(bot.mesh.position.x, bot.mesh.position.y + 1.55, bot.mesh.position.z);
                     const headHit = bot.health > 0 && seg(headPos) < 0.45;
