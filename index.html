@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>GUNSHOT</title>
+    <title>GUNSHOTV66</title>
     
     <!-- Socket.io Library for Multiplayer -->
     <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
@@ -34,6 +34,7 @@
             display: flex; flex-direction: column; gap: 6px;
             pointer-events: none; z-index: 5;
         }
+        @keyframes feed-in { from { opacity:0; transform:translateX(12px); } to { opacity:1; transform:translateX(0); } }
         .killfeed-item {
             background: rgba(10, 14, 23, 0.85); color: #fff;
             padding: 6px 12px; border-radius: 4px; border-left: 3px solid #b5543f;
@@ -179,6 +180,8 @@
             position: absolute; top: 0; left: 0; width: 100%; height: 100%;
             background: rgba(255, 0, 50, 0); pointer-events: none; transition: background 0.1s ease;
         }
+        #damage-direction { position:absolute; left:50%; top:50%; width:0; height:0; z-index:7; pointer-events:none; opacity:0; transition:opacity .08s ease; }
+        #damage-direction::after { content:''; position:absolute; left:-9px; top:-142px; width:0; height:0; border-left:9px solid transparent; border-right:9px solid transparent; border-bottom:22px solid rgba(255,55,65,.9); filter:drop-shadow(0 0 5px rgba(255,30,45,.65)); }
         #death-screen {
             position: absolute; top: 0; left: 0; width: 100%; height: 100%;
             background: rgba(30, 5, 10, 0.85); display: none; justify-content: center;
@@ -255,6 +258,7 @@
 </head>
 <body>
     <div id="damage-flash"></div>
+    <div id="damage-direction" aria-hidden="true"></div>
     <div id="killfeed"></div>
     <div id="pickup-announcement"></div>
     <div id="tab-leaderboard">
@@ -321,6 +325,15 @@
         <button class="play-btn" id="pick-2v2" style="background:#b5543f; color:#06121a;">2 VS 2</button>
         <button class="play-btn" id="online-mode-back" style="background:#333; color:#fff;">BACK</button>
     </div>
+    <div id="bot-difficulty-panel" style="display:none;position:fixed;inset:0;z-index:10002;background:rgba(0,0,0,.94);flex-direction:column;align-items:center;justify-content:center;gap:12px;">
+        <h2 style="color:#d2cbb4;letter-spacing:3px;">BOT DIFFICULTY</h2>
+        <p style="color:#999;font-size:12px;margin:0 0 8px;">Choose how tough the bots should be.</p>
+        <button class="play-btn" id="difficulty-easy" style="background:#66875b;color:#07120a;">EASY</button>
+        <button class="play-btn" id="difficulty-normal" style="background:#d6b77a;color:#06121a;">NORMAL · DEFAULT</button>
+        <button class="play-btn" id="difficulty-hard" style="background:#b87538;color:#06121a;">HARD</button>
+        <button class="play-btn" id="difficulty-insane" style="background:#8d2929;color:#fff;">INSANE</button>
+        <button class="play-btn" id="difficulty-back" style="background:#333;color:#fff;">BACK</button>
+    </div>
     <div id="map-panel">
         <h2>CHOOSE A MAP</h2>
         <button class="play-btn" id="pick-og" style="background:#d6b77a; color:#06121a;">THE OG</button>
@@ -328,6 +341,7 @@
         <button class="play-btn" id="pick-scrap" style="background:#8a6a40; color:#06121a;">SCRAPYARD</button>
         <button class="play-btn" id="pick-dino" style="background:#4f8a3a; color:#06121a;">DINO WORLD</button>
         <button class="play-btn" id="pick-forest" style="background:#2e4a33; color:#d2cbb4;">ABANDONED FOREST</button>
+        <button class="play-btn" id="pick-slaughterhouse" style="background:#552b2b; color:#f0d8d0;">SLAUGHTERHOUSE</button>
         <button class="play-btn" id="map-back" style="background:#333; color:#fff;">BACK</button>
     </div>
     <div id="pending-panel">
@@ -426,7 +440,7 @@
     <script>
         const SERVER_URL = 'https://liteshot-server.onrender.com';
         // Which map to build: 'og' or 'mini'
-        const ACTIVE_MAP = ['mini', 'scrap', 'dino', 'forest'].includes(localStorage.getItem('liteshotMap')) ? localStorage.getItem('liteshotMap') : 'og';
+        const ACTIVE_MAP = ['mini', 'scrap', 'dino', 'forest', 'slaughterhouse'].includes(localStorage.getItem('liteshotMap')) ? localStorage.getItem('liteshotMap') : 'og';
         let selectedOnlineMode = sessionStorage.getItem('liteshotOnlineMode') || 'ffa';
         const socket = (typeof io !== 'undefined')
             ? io(SERVER_URL, { autoConnect: false, query: { map: ACTIVE_MAP, mode: selectedOnlineMode } })
@@ -450,7 +464,7 @@
             try { localStorage.setItem('liteshotName', nameInput.value); } catch (err) { /* ignore */ }
         });
 
-        const MAP_NAMES = { og: 'THE OG', mini: 'MINI MADNESS', scrap: 'SCRAPYARD', dino: 'DINO WORLD', forest: 'ABANDONED FOREST' };
+        const MAP_NAMES = { og: 'THE OG', mini: 'MINI MADNESS', scrap: 'SCRAPYARD', dino: 'DINO WORLD', forest: 'ABANDONED FOREST', slaughterhouse: 'SLAUGHTERHOUSE' };
 
         // ---- PLAY MENU: PVP, Bots, or Challenge ----
         const playMenu = document.getElementById('play-menu');
@@ -481,11 +495,23 @@
         const mapPanel = document.getElementById('map-panel');
         const pendingPanel = document.getElementById('pending-panel');
         const onlineModePanel = document.getElementById('online-mode-panel');
+        let pendingBotMode = 'offline';
+        const botDifficultyPanel = document.getElementById('bot-difficulty-panel');
+        let botDifficulty = 'normal';
+        try { botDifficulty = sessionStorage.getItem('liteshotBotDifficulty') || 'normal'; } catch (e) {}
+        function showMapPanel() { botDifficultyPanel.style.display = 'none'; mapPanel.style.display = 'flex'; }
         function openMapPicker(mode) {
             playMenu.style.display = 'none';
             wipeoutMenu.style.display = 'none';
             onlineModePanel.style.display = 'none';
-            mapPanel.style.display = 'flex';
+            if (mode === 'offline' || mode === 'challenge') {
+                pendingBotMode = mode;
+                mapPanel.style.display = 'none';
+                botDifficultyPanel.style.display = 'flex';
+            } else {
+                botDifficultyPanel.style.display = 'none';
+                mapPanel.style.display = 'flex';
+            }
             const pick = (map) => {
                 mapPanel.style.display = 'none';
                 if (map === ACTIVE_MAP) { startGame(mode); return; }
@@ -494,6 +520,7 @@
                     localStorage.setItem('liteshotMap', map);
                     sessionStorage.setItem('liteshotPendingMode', mode);
                     sessionStorage.setItem('liteshotOnlineMode', selectedOnlineMode);
+                    sessionStorage.setItem('liteshotBotDifficulty', botDifficulty);
                 } catch (err) { /* ignore */ }
                 location.reload();
             };
@@ -502,12 +529,27 @@
             document.getElementById('pick-scrap').onclick = () => pick('scrap');
             document.getElementById('pick-dino').onclick = () => pick('dino');
             document.getElementById('pick-forest').onclick = () => pick('forest');
+            document.getElementById('pick-slaughterhouse').onclick = () => pick('slaughterhouse');
             document.getElementById('map-back').onclick = () => {
                 mapPanel.style.display = 'none';
                 if (mode === 'wipeout' || mode === 'wipeout-online') wipeoutMenu.style.display = 'flex';
+                else if (mode === 'offline' || mode === 'challenge') botDifficultyPanel.style.display = 'flex';
                 else playMenu.style.display = 'flex';
             };
         }
+        const difficultyLevels = ['easy', 'normal', 'hard', 'insane'];
+        difficultyLevels.forEach(level => {
+            document.getElementById('difficulty-' + level).addEventListener('click', () => {
+                botDifficulty = level;
+                try { sessionStorage.setItem('liteshotBotDifficulty', level); } catch (e) {}
+                showMapPanel();
+            });
+        });
+        document.getElementById('difficulty-back').addEventListener('click', () => {
+            botDifficultyPanel.style.display = 'none';
+            playMenu.style.display = 'flex';
+        });
+
         // After a map switch: show the START button for the mode that was picked
         let pendingMode = null;
         try {
@@ -567,7 +609,7 @@
             const mesh = (parent, geo, mat, x, y, z, rz=0) => {
                 const m = new THREE.Mesh(geo, mat);
                 m.position.set(x,y,z); m.rotation.z=rz;
-                m.castShadow=true; m.receiveShadow=true; parent.add(m); return m;
+                m.castShadow=false; m.receiveShadow=false; parent.add(m); return m;
             };
             const torso = new THREE.Group(); torso.position.set(0,0.94,0); group.add(torso); rig.torso=torso;
             mesh(torso,new THREE.CylinderGeometry(.19,.22,.22,8),suitMat,0,0,0);
@@ -667,29 +709,46 @@
                 if (el) el.rotation.x += (elbow - el.rotation.x) * 0.3;
             });
         }
-        function makeNameSprite(name, color) {
+        function makeNameSprite(name, color, health = 100) {
             const c = document.createElement('canvas');
-            c.width = 256; c.height = 64;
+            c.width = 256; c.height = 76;
             const ctx = c.getContext('2d');
-            ctx.fillStyle = 'rgba(8, 12, 18, 0.75)'; ctx.fillRect(0, 0, 256, 64);
-            ctx.fillStyle = hexColor(color); ctx.fillRect(0, 54, 256, 10);
-            ctx.fillStyle = '#ffffff'; ctx.font = 'bold 26px Courier New';
+            const hp = Math.max(0, Math.min(100, Number(health) || 0));
+            ctx.fillStyle = 'rgba(8, 12, 18, 0.82)'; ctx.fillRect(0, 0, 256, 76);
+            ctx.fillStyle = hexColor(color); ctx.fillRect(0, 0, 256, 4);
+            ctx.fillStyle = '#ffffff'; ctx.font = 'bold 25px Courier New';
             ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-            let size = 26;
+            let size = 25;
             while (ctx.measureText(name).width > 236 && size > 10) { size--; ctx.font = `bold ${size}px Courier New`; }
-            ctx.fillText(name, 128, 28);
+            ctx.fillText(name, 128, 25);
+            // Health track and percentage fill are part of the same nameplate texture.
+            ctx.fillStyle = 'rgba(0,0,0,0.9)'; ctx.fillRect(15, 48, 226, 14);
+            const hpColor = hp > 60 ? '#36df68' : hp > 30 ? '#f0c33c' : '#ef4545';
+            ctx.fillStyle = hpColor; ctx.fillRect(17, 50, 222 * hp / 100, 10);
+            ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 1; ctx.strokeRect(15.5, 48.5, 225, 13);
             const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true }));
-            sprite.scale.set(1.6, 0.4, 1);
+            sprite.scale.set(1.7, 0.51, 1);
             return sprite;
         }
         function setNameSprite(rp, name, color) {
             const old = rp.nameSprite;
-            const fresh = makeNameSprite(name, color);
+            const fresh = makeNameSprite(name, color, rp.health);
             fresh.position.copy(old.position);
             rp.mesh.remove(old);
             old.material.map.dispose(); old.material.dispose();
             rp.mesh.add(fresh);
             rp.nameSprite = fresh;
+        }
+        function updateRemoteHealth(id, health) {
+            if (!id || !Number.isFinite(Number(health))) return;
+            const hp = Math.max(0, Math.min(100, Number(health)));
+            const rp = remotePlayers[id];
+            if (!rp) {
+                pendingRemoteHealth.set(id, hp);
+                return;
+            }
+            rp.health = hp;
+            if (rp.nameSprite) setNameSprite(rp, rp.name, rp.appearance ? rp.appearance.color : 0x00ffcc);
         }
         function updateRemoteAppearance(rp, app) {
             for (const child of [...rp.mesh.children]) {
@@ -833,6 +892,7 @@
         document.getElementById('cp-done').addEventListener('click', () => { customPanel.style.display = 'none'; });
 
         const remotePlayers = {};
+        const pendingRemoteHealth = new Map();
         let localPlayerName = "Operative";
         let localArmorColor = 0x00ffcc;
         let grenadeCount = 3;
@@ -873,13 +933,30 @@
             rp.target.set(playerInfo.x, playerInfo.y - 2.2, playerInfo.z);
             rp.yawTarget = playerInfo.yaw;
             rp.stance = playerInfo.stance; rp.aiming = !!playerInfo.aiming; rp.airborne = !!playerInfo.airborne;
+            const movedHealth = Number.isFinite(Number(playerInfo.hp)) ? playerInfo.hp : playerInfo.health;
+            if (Number.isFinite(Number(movedHealth))) updateRemoteHealth(playerInfo.id, movedHealth);
         });
         socket.on('playerHit', (hitData) => damagePlayer(hitData.damage, hitData.attackerId, hitData.weapon));
+        socket.on('playerHealth', (d) => {
+            if (!d || !d.id) return;
+            const hp = Number.isFinite(Number(d.hp)) ? d.hp : d.health;
+            updateRemoteHealth(d.id, hp);
+        });
+        socket.on('playerRespawn', (info) => {
+            if (!info || !info.id) return;
+            updateRemoteHealth(info.id, Number.isFinite(Number(info.hp)) ? info.hp : 100);
+            const rp = remotePlayers[info.id];
+            if (rp) {
+                rp.dead = false;
+                rp.mesh.visible = true;
+            }
+        });
 
         socket.on('playerIdentity', (info) => {
             const rp = remotePlayers[info.id];
             if (!rp) return;
             rp.name = info.name;
+            if (Number.isFinite(Number(info.hp))) rp.health = Math.max(0, Math.min(100, Number(info.hp)));
             const app = appearanceFrom(info);
             updateRemoteAppearance(rp, app);
             setNameSprite(rp, info.name, app.color);
@@ -893,6 +970,7 @@
             }
             const victimRp = remotePlayers[d.victimId];
             if (d.victimId !== socket.id && victimRp) {
+                updateRemoteHealth(d.victimId, 0);
                 victimRp.dead = true;
                 victimRp.deaths = (victimRp.deaths || 0) + 1;
                 victimRp.mesh.visible = false;
@@ -919,7 +997,8 @@
             const group = new THREE.Group();
             const app = appearanceFrom(info);
             buildCharacterParts(group, app);
-            const nameSprite = makeNameSprite(info.name || 'Operative', app.color);
+            const initialHealth = Number.isFinite(Number(info.hp)) ? Math.max(0, Math.min(100, Number(info.hp))) : 100;
+            const nameSprite = makeNameSprite(info.name || 'Operative', app.color, initialHealth);
             nameSprite.position.set(0, 2.1, 0);
             group.add(nameSprite);
 
@@ -933,7 +1012,12 @@
             obstacles.push({ mesh: hitMesh, box: playerBox, isPlayer: true, id: info.id });
 
             remotePlayers[info.id] = { mesh: group, hitMesh: hitMesh, nameSprite: nameSprite, appearance: app,
-                                       health: 100, name: info.name || 'Operative', kills: 0, deaths: 0, dead: false };
+                                       health: initialHealth, name: info.name || 'Operative', kills: 0, deaths: 0, dead: false };
+            if (pendingRemoteHealth.has(info.id)) {
+                const pendingHp = pendingRemoteHealth.get(info.id);
+                pendingRemoteHealth.delete(info.id);
+                updateRemoteHealth(info.id, pendingHp);
+            }
         }
 
         const ragdolls=[];
@@ -942,6 +1026,8 @@
             if (idx > -1) obstacles.splice(idx, 1);
             ragdolls.push({group:groupMesh,vy:.12,spin:(Math.random()-.5)*.16,life:3.2,bounce:0});
             groupMesh.userData.ragdoll=true;
+            const deadBot = bots.find(bb => bb.mesh === groupMesh);
+            if (deadBot && deadBot.weaponType) dropGun(deadBot.weaponType, groupMesh.position.x, groupMesh.position.z);
             setTimeout(() => {scene.remove(groupMesh);const ri=ragdolls.findIndex(r=>r.group===groupMesh);if(ri>=0)ragdolls.splice(ri,1);}, 3200);
         }
 
@@ -949,7 +1035,8 @@
             const feed = document.getElementById('killfeed');
             const item = document.createElement('div');
             item.className = 'killfeed-item';
-            item.innerText = censorText(`${killer} [${weapon}] ${victim}`);
+            item.innerText = censorText(`${killer}  ▸  ${weapon}  ▸  ${victim}`);
+            item.style.animation = 'feed-in .16s ease-out';
             feed.appendChild(item);
             setTimeout(() => item.remove(), 4000);
         }
@@ -1029,9 +1116,10 @@
 
         const scene = new THREE.Scene();
         scene.background = new THREE.Color(0x0a0e17);
-        scene.fog = new THREE.FogExp2(0x0a0e17, 0.0025);
+        scene.fog = new THREE.FogExp2(0x0a0e17, 0.00135);
         if (ACTIVE_MAP === 'dino') { scene.background.setHex(0x9fdcf0); scene.fog.color.setHex(0x9fdcf0); }
         if (ACTIVE_MAP === 'forest') { scene.background.setHex(0x1d2a22); scene.fog.color.setHex(0x1d2a22); scene.fog.density = 0.12; }
+        if (ACTIVE_MAP === 'slaughterhouse') { scene.background.setHex(0x100d0d); scene.fog.color.setHex(0x171010); scene.fog.density = 0.032; }
 
         const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
         // Separate presentation camera for third-person vehicle driving. The main
@@ -1041,12 +1129,17 @@
         const rideCameraForward = new THREE.Vector3();
         const rideCameraDesired = new THREE.Vector3();
         const rideCameraLook = new THREE.Vector3();
-        const LOW_END = (navigator.deviceMemory || 8) <= 4 || navigator.maxTouchPoints > 0;
-        const renderer = new THREE.WebGLRenderer({ antialias: !LOW_END });
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, LOW_END ? 1 : 1.5));
+        const DEVICE_MEMORY = Number(navigator.deviceMemory || 0);
+        const CPU_CORES = Number(navigator.hardwareConcurrency || 0);
+        // If the browser hides deviceMemory, assume the safer low-end profile.
+        const LOW_END = DEVICE_MEMORY === 0 || DEVICE_MEMORY <= 4 || (CPU_CORES > 0 && CPU_CORES <= 4) || navigator.maxTouchPoints > 0;
+        let renderScale = LOW_END ? 0.9 : 1.25;
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', stencil: false, depth: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, renderScale));
         renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.shadowMap.enabled = !LOW_END;
-        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        // Dynamic shadows are one of the most expensive effects on integrated GPUs.
+        renderer.shadowMap.enabled = false;
+        renderer.shadowMap.autoUpdate = false;
         container.appendChild(renderer.domElement);
 
         const ambientLight = new THREE.AmbientLight(0x223344, 1.2); scene.add(ambientLight);
@@ -1054,14 +1147,15 @@
         dirLight.position.set(100, 150, 100); dirLight.castShadow = true; scene.add(dirLight);
 
         ambientLight.color.setHex(0x1a2640);
-        ambientLight.intensity = 0.9;
-        dirLight.color.setHex(0x9fb4ff);
-        dirLight.intensity = 0.7;
-        scene.background.setHex(0x05070d);
-        scene.fog.color.setHex(0x05070d);
+        ambientLight.intensity = ACTIVE_MAP === 'slaughterhouse' ? 0.34 : 0.9;
+        dirLight.color.setHex(ACTIVE_MAP === 'slaughterhouse' ? 0x6b5050 : 0x9fb4ff);
+        dirLight.intensity = ACTIVE_MAP === 'slaughterhouse' ? 0.24 : 0.7;
+        scene.background.setHex(ACTIVE_MAP === 'slaughterhouse' ? 0x100d0d : 0x05070d);
+        scene.fog.color.setHex(ACTIVE_MAP === 'slaughterhouse' ? 0x171010 : 0x05070d);
+        if (ACTIVE_MAP === 'slaughterhouse') scene.fog.density = 0.032;
 
-        const starPos = new Float32Array(2500 * 3);
-        for (let i = 0; i < 2500; i++) {
+        const starPos = new Float32Array(500 * 3);
+        for (let i = 0; i < 500; i++) {
             const u = Math.random() * 2 - 1;
             const th = Math.random() * Math.PI * 2;
             const r = 900, s = Math.sqrt(1 - u * u);
@@ -1104,16 +1198,17 @@
             const tex = new THREE.CanvasTexture(canvas);
             tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
             const mapType = (() => { try { return localStorage.getItem('liteshotMap'); } catch (e) { return 'og'; } })();
-            tex.repeat.set(mapType === 'mini' || mapType === 'house' ? 15 : 60, mapType === 'mini' || mapType === 'house' ? 15 : 60);
+            tex.repeat.set(mapType === 'mini' || mapType === 'house' ? 15 : mapType === 'slaughterhouse' ? 24 : 60, mapType === 'mini' || mapType === 'house' ? 15 : mapType === 'slaughterhouse' ? 24 : 60);
             return tex;
         }
 
         const savedMapForFloor = (() => { try { return localStorage.getItem('liteshotMap'); } catch (e) { return 'og'; } })();
-        const floorSize = (savedMapForFloor === 'mini' || savedMapForFloor === 'house') ? 300 : 1200;
+        const floorSize = (savedMapForFloor === 'mini' || savedMapForFloor === 'house') ? 300 : savedMapForFloor === 'slaughterhouse' ? 240 : 1200;
         const floorGeo = new THREE.PlaneGeometry(floorSize, floorSize);
         const floorMat = new THREE.MeshStandardMaterial({ map: createFloorTexture(), roughness: 0.9, metalness: 0.05 });
         if (ACTIVE_MAP === 'dino') floorMat.color.setHex(0xa8d672);
         if (ACTIVE_MAP === 'forest') floorMat.color.setHex(0x3a4a2e);
+        if (ACTIVE_MAP === 'slaughterhouse') floorMat.color.setHex(0x77716b);
         const floor = new THREE.Mesh(floorGeo, floorMat);
         floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
         if (savedMapForFloor === 'house') floor.visible = false;
@@ -1124,7 +1219,7 @@
         function createObstacle(geometry, material, x, y, z, rotY = 0) {
             const mesh = new THREE.Mesh(geometry, material);
             mesh.position.set(x, y, z); mesh.rotation.y = rotY;
-            mesh.castShadow = true; mesh.receiveShadow = true; scene.add(mesh);
+            mesh.castShadow = false; mesh.receiveShadow = false; scene.add(mesh);
             geometry.computeBoundingBox();
             const box = new THREE.Box3(); box.setFromObject(mesh);
             obstacles.push({ mesh: mesh, box: box });
@@ -1215,7 +1310,7 @@
         }
 
         const STEP_H = 0.7;
-        const ARENA = ACTIVE_MAP === 'mini' ? 145 : (ACTIVE_MAP === 'scrap' || ACTIVE_MAP === 'dino' || ACTIVE_MAP === 'forest') ? 200 : ACTIVE_MAP === 'house' ? 50 : 450;
+        const ARENA = ACTIVE_MAP === 'mini' ? 145 : (ACTIVE_MAP === 'scrap' || ACTIVE_MAP === 'dino' || ACTIVE_MAP === 'forest') ? 200 : ACTIVE_MAP === 'slaughterhouse' ? 100 : ACTIVE_MAP === 'house' ? 50 : 450;
 
         if (ACTIVE_MAP === 'mini') {
             const wallThickness = 2;
@@ -1412,7 +1507,7 @@
             for (const key in batches) {
                 const items = batches[key];
                 const mesh = new THREE.Mesh(mergeBoxes(items), MATS[key]);
-                mesh.castShadow = true; mesh.receiveShadow = true;
+                mesh.castShadow = false; mesh.receiveShadow = false;
                 scene.add(mesh);
                 items.forEach(it => it.geo.dispose());
             }
@@ -1421,8 +1516,96 @@
             if (matrices.length === 0) return;
             const inst = new THREE.InstancedMesh(geo, mat, matrices.length);
             matrices.forEach((m, i) => inst.setMatrixAt(i, m));
-            inst.castShadow = true; inst.receiveShadow = true; inst.frustumCulled = false;
+            inst.castShadow = false; inst.receiveShadow = false; inst.frustumCulled = false;
             scene.add(inst);
+        }
+
+        // Slaughterhouse: compact, connected meat-processing factory with ground routes and a raised catwalk.
+        function buildSlaughterhouse() {
+            const concrete = new THREE.MeshStandardMaterial({ color: 0x494747, roughness: 0.96, metalness: 0.04 });
+            const tile = new THREE.MeshStandardMaterial({ color: 0x77716b, roughness: 0.82, metalness: 0.08 });
+            const rust = new THREE.MeshStandardMaterial({ color: 0x49352e, roughness: 0.82, metalness: 0.45 });
+            const darkMetal = new THREE.MeshStandardMaterial({ color: 0x252729, roughness: 0.72, metalness: 0.65 });
+            const stained = new THREE.MeshBasicMaterial({ color: 0x351817, transparent: true, opacity: 0.42, side: THREE.DoubleSide });
+            const wall = (x,z,w,d,h=10,mat=concrete) => createObstacle(new THREE.BoxGeometry(w,h,d),mat,x,h/2,z);
+            const decor = (geo,mat,x,y,z,rx=0,ry=0,rz=0) => { const m=new THREE.Mesh(geo,mat); m.position.set(x,y,z); m.rotation.set(rx,ry,rz); m.castShadow=false; m.receiveShadow=false; scene.add(m); return m; };
+            const floorPatch = (x,z,w,d) => { const m=decor(new THREE.PlaneGeometry(w,d),stained, x,0.012,z,-Math.PI/2); m.renderOrder=1; };
+            // Heavy exterior shell, with two broad service entrances.
+            wall(0,-74,180,2.5,12); wall(0,74,180,2.5,12); wall(-90,0,2.5,150,12); wall(90,0,2.5,150,12);
+            // Main processing hall: open centre with side partitions and door gaps.
+            wall(-27,-18,2,18,10); wall(-27,18,2,18,10); wall(27,-18,2,18,10); wall(27,18,2,18,10);
+            wall(-16.5,-27,23,2,10); wall(16.5,-27,23,2,10); wall(-16.5,27,23,2,10); wall(16.5,27,23,2,10);
+            // Side rooms and their internal walls. Each room opens toward the central hall.
+            // Loading bay, northwest.
+            wall(-60,-57,56,2,10); wall(-88,-43,2,28,10); wall(-32,-51,2,12,10); wall(-32,-35,2,12,10);
+            wall(-78,-29,20,2,10); wall(-42,-29,20,2,10);
+            // Cold storage, northeast.
+            wall(60,-57,56,2,10); wall(32,-51,2,12,10); wall(32,-35,2,12,10); wall(88,-43,2,28,10);
+            wall(42,-29,20,2,10); wall(78,-29,20,2,10);
+            // Cutting floor, southwest.
+            wall(-60,57,56,2,10); wall(-88,43,2,28,10); wall(-32,35,2,12,10); wall(-32,51,2,12,10);
+            wall(-78,29,20,2,10); wall(-42,29,20,2,10);
+            // Packaging, southeast.
+            wall(60,57,56,2,10); wall(32,35,2,12,10); wall(32,51,2,12,10); wall(88,43,2,28,10);
+            wall(42,29,20,2,10); wall(78,29,20,2,10);
+            // Connectors between hall and each wing, plus cross-links behind the hall.
+            // Internal freezer partitions and storage bays.
+            // Freezer banks are freestanding so players can weave between them.
+            // Office/control room above the loading side.
+            wall(-8,-62,2,20,8); wall(8,-62,2,20,8); wall(0,-52,18,2,8);
+            // Raised steel catwalks above the central hall; their top surfaces are walkable collision floors.
+            const platform = (x,z,w,d) => createObstacle(new THREE.BoxGeometry(w,0.55,d),darkMetal,x,5.85,z);
+            platform(-18,0,4,31); platform(18,0,4,31); platform(0,0,40,4);
+            // Catwalk safety rails.
+            for (const x of [-20, -16, 16, 20]) decor(new THREE.BoxGeometry(0.18,1.1,31),darkMetal,x,6.65,0);
+            decor(new THREE.BoxGeometry(40,1.1,0.18),darkMetal,0,6.65,-2.1);
+            decor(new THREE.BoxGeometry(40,1.1,0.18),darkMetal,0,6.65,2.1);
+            // Stair flights up to the catwalk at both ends.
+            const stairs = (x,zStart,dir=1) => {
+                for(let i=0;i<10;i++) { const h=(i+1)*0.6; const z=zStart+dir*(i*1.15+0.575); createObstacle(new THREE.BoxGeometry(4,h,1.2),darkMetal,x,h/2,z); }
+            };
+            stairs(-18,18,-1); stairs(18,-18,1);
+            // Conveyor lines and processing tables in the main hall.
+            for (const z of [-12,0,12]) {
+                decor(new THREE.BoxGeometry(2.8,0.65,28),darkMetal,0,0.72,z);
+                decor(new THREE.BoxGeometry(2.5,0.12,27),rust,0,1.1,z);
+                for(let i=0;i<10;i++) decor(new THREE.CylinderGeometry(0.12,0.12,2.55,8),darkMetal,-1.15,0.45,z-12+i*2.65,0,0,Math.PI/2);
+            }
+            // Meat hooks and overhead rail in the processing hall (decorative, non-blocking).
+            decor(new THREE.BoxGeometry(38,0.22,0.28),rust,0,8.1,-8);
+            for(let i=0;i<12;i++) {
+                const x=-17+i*3.1;
+                decor(new THREE.CylinderGeometry(0.045,0.045,1.1,7),darkMetal,x,7.45,-8);
+                decor(new THREE.TorusGeometry(0.22,0.045,6,12,Math.PI),rust,x,6.86,-8,0,0,Math.PI);
+            }
+            // Loading bay: dock doors, crates and pallet stacks.
+            for(let i=0;i<3;i++) { wall(-77+i*15,-58,0.25,8,7,darkMetal); decor(new THREE.BoxGeometry(5,0.18,0.18),rust,-77+i*15,-0.0,-62); }
+            for(let i=0;i<7;i++) { const x=-79+(i%4)*8, z=-49+Math.floor(i/4)*9; createObstacle(new THREE.BoxGeometry(3,2.2,3),i%2?rust:concrete,x,1.1,z); }
+            // Cold storage: freezer banks, insulated doors and low icy haze.
+            for(let i=0;i<4;i++) { createObstacle(new THREE.BoxGeometry(5,5,3),darkMetal,48+i*8,2.5,-52); decor(new THREE.BoxGeometry(4.4,4.5,0.12),new THREE.MeshStandardMaterial({color:0x78858a,roughness:0.4,metalness:0.2}),48+i*8,2.5,-50.35); }
+            // Cutting floor: stainless tables and overhead rails.
+            for(let i=0;i<4;i++) { const x=-76+(i%2)*14, z=36+Math.floor(i/2)*13; createObstacle(new THREE.BoxGeometry(7,1.1,3.5),darkMetal,x,0.65,z); decor(new THREE.BoxGeometry(6.8,0.12,3.3),tile,x,1.25,z); }
+            // Packaging: conveyor, pallets and stacked cartons.
+            decor(new THREE.BoxGeometry(4,0.8,28),darkMetal,62,0.8,43);
+            for(let i=0;i<9;i++) { const x=48+(i%3)*12, z=34+Math.floor(i/3)*9; createObstacle(new THREE.BoxGeometry(3.2,2.4,3.2),i%2?rust:concrete,x,1.2,z); }
+            // Basement service entrance and visible pipework along the rear wall.
+            for(let i=0;i<7;i++) { decor(new THREE.CylinderGeometry(0.18,0.18,42,10),rust,-82,2+i*0.8,0,Math.PI/2,0,0); }
+            for(let i=0;i<5;i++) decor(new THREE.BoxGeometry(0.22,8,0.22),darkMetal,0,4,-68+i*7);
+            // The old basement drop was removed: this service hatch is sealed and level with the floor.
+            createObstacle(new THREE.BoxGeometry(14,0.18,18),darkMetal,0,0.09,57);
+            decor(new THREE.BoxGeometry(12.8,0.035,16.8),rust,0,0.20,57);
+            for(let i=0;i<5;i++) decor(new THREE.BoxGeometry(0.16,0.04,15.8),darkMetal,-4.8+i*2.4,0.23,57);
+            // Floor stains, drains, warning stripes and industrial lights.
+            floorPatch(-55,-43,18,12); floorPatch(58,-43,16,12); floorPatch(-58,43,18,12); floorPatch(58,43,16,12); floorPatch(0,0,16,10);
+            for(const x of [-24,24]) for(const z of [-22,22]) {
+                decor(new THREE.BoxGeometry(0.18,0.18,18),rust,x,0.1,z);
+                // Emergency-light colour is carried by materials and global lighting.
+            }
+            // No per-room point lights: avoid multiple dynamic lighting passes on integrated GPUs.
+            // Industrial roof beams and support columns.
+            for(const z of [-68,-34,0,34,68]) decor(new THREE.BoxGeometry(176,0.55,0.55),darkMetal,0,10.7,z);
+            decor(new THREE.BoxGeometry(176,0.7,144),darkMetal,0,11.45,0);
+            for(const x of [-84,-44,44,84]) for(const z of [-68,0,68]) createObstacle(new THREE.BoxGeometry(0.8,10,0.8),darkMetal,x,5,z);
         }
 
         const RESERVED = [[-30, -30, 6], [30, -40, 6], [-40, 20, 6], [50, 40, 6],
@@ -1451,13 +1634,16 @@
         {
             PAD_SPOTS = [];
             SPAWN_POINTS = ACTIVE_MAP === 'house' ? HOUSE_SPAWNS.map(([i, j]) => ({ x: (i - 12) * HOUSE_CS, z: (j - 9) * HOUSE_CS })) : [];
-            for (let k = 0; k < (ACTIVE_MAP === 'house' ? 0 : 5); k++) {
+            if (ACTIVE_MAP === 'slaughterhouse') {
+                SPAWN_POINTS = [{x:-8,z:-18},{x:8,z:-18},{x:-8,z:18},{x:8,z:18},{x:0,z:38}];
+            } else for (let k = 0; k < (ACTIVE_MAP === 'house' ? 0 : 5); k++) {
                 const a = (-90 + k * 72) * Math.PI / 180;
                 SPAWN_POINTS.push({ x: Math.cos(a) * (ACTIVE_MAP === 'mini' ? 38 : (ACTIVE_MAP === 'scrap' || ACTIVE_MAP === 'dino' || ACTIVE_MAP === 'forest') ? 150 : 120), z: Math.sin(a) * (ACTIVE_MAP === 'mini' ? 38 : (ACTIVE_MAP === 'scrap' || ACTIVE_MAP === 'dino' || ACTIVE_MAP === 'forest') ? 150 : 120) });
             }
-            SAFE_ZONES = SPAWN_POINTS.map(p => [p.x, p.z, ACTIVE_MAP === 'house' ? 3 : 14]);
+            SAFE_ZONES = SPAWN_POINTS.map(p => [p.x, p.z, ACTIVE_MAP === 'house' ? 3 : ACTIVE_MAP === 'slaughterhouse' ? 5 : 14]);
 
-            if (ACTIVE_MAP === 'house') buildHouse(); else if (ACTIVE_MAP !== 'scrap' && ACTIVE_MAP !== 'dino' && ACTIVE_MAP !== 'forest') {
+            if (ACTIVE_MAP === 'slaughterhouse') buildSlaughterhouse();
+            else if (ACTIVE_MAP === 'house') buildHouse(); else if (ACTIVE_MAP !== 'scrap' && ACTIVE_MAP !== 'dino' && ACTIVE_MAP !== 'forest') {
             createRoom(0, 0, ACTIVE_MAP === 'mini' ? 22 : 30, ACTIVE_MAP === 'mini' ? 22 : 30, 8);
             createRoom(ACTIVE_MAP === 'mini' ? -62 : -100, ACTIVE_MAP === 'mini' ? -62 : -100, ACTIVE_MAP === 'mini' ? 24 : 35, ACTIVE_MAP === 'mini' ? 24 : 35, 8);
             createRoom(ACTIVE_MAP === 'mini' ? 62 : 100, ACTIVE_MAP === 'mini' ? -62 : -100, ACTIVE_MAP === 'mini' ? 24 : 35, ACTIVE_MAP === 'mini' ? 24 : 35, 8);
@@ -1473,7 +1659,7 @@
                 obstacles.push({ mesh: null, box: new THREE.Box3(
                     new THREE.Vector3(x - 0.6, 0, z - 0.6), new THREE.Vector3(x + 0.6, 1.2, z + 0.6)) });
             }
-            for (let c = 0; c < (ACTIVE_MAP === 'house' || ACTIVE_MAP === 'scrap' || ACTIVE_MAP === 'dino' || ACTIVE_MAP === 'forest' ? 0 : 240); c++) {
+            for (let c = 0; c < (ACTIVE_MAP === 'house' || ACTIVE_MAP === 'scrap' || ACTIVE_MAP === 'dino' || ACTIVE_MAP === 'forest' || ACTIVE_MAP === 'slaughterhouse' ? 0 : 240); c++) {
                 const cx = (mapRand() - 0.5) * 2 * (ARENA - 20);
                 const cz = (mapRand() - 0.5) * 2 * (ARENA - 20);
                 const count = 3 + Math.floor(mapRand() * 4);
@@ -1502,7 +1688,7 @@
             }
 
             const lampPoles = [], lampHeads = [];
-            for (let x = -ARENA + 25; x < (ACTIVE_MAP === 'house' ? -ARENA : ARENA - 20); x += 48) {
+            for (let x = -ARENA + 25; x < (ACTIVE_MAP === 'house' || ACTIVE_MAP === 'slaughterhouse' ? -ARENA : ARENA - 20); x += 48) {
                 for (let z = -ARENA + 25; z < ARENA - 20; z += 48) {
                     const px = x + (mapRand() - 0.5) * 8, pz = z + (mapRand() - 0.5) * 8;
                     if (!isFreeSpot(px, pz, 0.5)) continue;
@@ -1668,138 +1854,113 @@
             }
         }
 
-        // Dino World rides. 'base' decides seat and camera layout; the rest is each dinosaur's own tuning.
-        // Attack damage stays at or under the server's melee cap (40) so online hits are accepted.
+        // Dino World has two specialised mounts with separate handling and attacks.
         const DINO_TYPES = {
-            raptor:      { base: 'motorbike', label: 'RAPTOR',      speed: 0.46, lift: 1.6, jumpPower: 0.46, ramDamage: 18, color: 0x5a7a3a, attack: 'bite',  range: 3.6, damage: 40, cooldown: 600  },
-            triceratops: { base: 'jeep',      label: 'TRICERATOPS', speed: 0.30, lift: 0.9, jumpPower: 0.30, ramDamage: 45, color: 0x7a7a5a, attack: 'spit',  damage: 40, cooldown: 2200 },
-            trex:        { base: 'tank',      label: 'T-REX',       speed: 0.22, lift: 0.6, jumpPower: 0.22, ramDamage: 90, color: 0x4f6a3a, attack: 'bite',  range: 6,   damage: 40, cooldown: 1000 }
+            raptor: { base:'motorbike', label:'RAPTOR', speed:0.52, lift:1.25, jumpPower:0.42, ramDamage:0, color:0x668b42, attack:'swipe', range:4.0, damage:32, cooldown:620, health:140 },
+            ankylosaurus: { base:'jeep', label:'ANKYLOSAURUS', speed:0.255, lift:0.82, jumpPower:0.18, ramDamage:0, color:0x65724a, attack:'tail', range:4.7, damage:40, cooldown:1050, health:260 }
         };
         const dinoProjectiles = [];
-        // Everything a dinosaur can hurt: living bots and other players.
         function dinoTargets() {
             const out = [];
-            for (const bot of bots) if (bot.mesh && bot.health > 0) out.push({ pos: bot.mesh.position, bot });
-            for (const id in remotePlayers) {
-                const rp = remotePlayers[id];
-                if (rp && rp.mesh) out.push({ pos: rp.mesh.position, id });
-            }
+            for (const bot of bots) if (bot.mesh && bot.health > 0) out.push({ pos:bot.mesh.position, bot });
+            for (const id in remotePlayers) { const rp=remotePlayers[id]; if(rp&&rp.mesh&&!rp.dead) out.push({pos:rp.mesh.position,id}); }
             return out;
         }
-        function dinoHurt(t, dmg, label) {
-            if (!t.bot) { netEmit('hitPlayer', { targetId: t.id, damage: dmg, weapon: 'Melee' }); return; }
-            const bot = t.bot;
-            bot.health -= dmg;
-            if (bot.health <= 0) {
-                playSound('kill');
-                addKillfeedEntry(localPlayerName, bot.name, label);
-                showHitMarker(true);
-                onObjectiveEvent('botKill', { weapon: label });
-                despawnCharacter(bot.mesh, bot.meshCore);
-                kills++; updateHUD();
-                if (!wipeoutMode) setTimeout(() => { const sp = randomOpenSpot(); spawnBot(bot.isShooter, sp.x, sp.z, sp.y); }, 4000);
-            } else {
-                playSound('hit');
-                showHitMarker(false);
-            }
+        function dinoHurt(t,dmg,label) {
+            if(!t.bot){netEmit('hitPlayer',{targetId:t.id,damage:dmg,weapon:'Melee'});return;}
+            const bot=t.bot; bot.health-=dmg;
+            if(bot.health<=0){playSound('kill');addKillfeedEntry(localPlayerName,bot.name,label);showHitMarker(true);onObjectiveEvent('botKill',{weapon:label});bot.deaths=(bot.deaths||0)+1;despawnCharacter(bot.mesh,bot.meshCore);kills++;updateHUD();if(!wipeoutMode)setTimeout(()=>{const sp=randomOpenSpot();spawnBot(bot.isShooter,sp.x,sp.z,sp.y,bot);},4000);}
+            else {playSound('hit');showHitMarker(false);}
         }
-        function dinoForward(v) {
-            return new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), v.group.rotation.y);
-        }
+        function dinoForward(v){return new THREE.Vector3(0,0,-1).applyAxisAngle(new THREE.Vector3(0,1,0),v.group.rotation.y);}
         function dinoBite(v) {
-            const d = DINO_TYPES[v.kind];
-            const origin = v.group.position, fwd = dinoForward(v);
-            for (const t of dinoTargets()) {
-                const dx = t.pos.x - origin.x, dz = t.pos.z - origin.z;
-                const dist = Math.hypot(dx, dz);
-                if (dist > d.range || dist < 0.01) continue;
-                if ((fwd.x * dx + fwd.z * dz) / dist < 0.5) continue;      // 120-degree cone in front
-                dinoHurt(t, d.damage, d.label);
+            const d=DINO_TYPES[v.kind], origin=v.group.position, fwd=dinoForward(v);
+            for(const t of dinoTargets()){const dx=t.pos.x-origin.x,dz=t.pos.z-origin.z,dist=Math.hypot(dx,dz);if(dist>d.range||dist<0.01)continue;if((fwd.x*dx+fwd.z*dz)/dist<0.5)continue;dinoHurt(t,d.damage,d.label);}
+        }
+        function dinoTailSweep(v) {
+            const d=DINO_TYPES[v.kind], origin=v.group.position;
+            for(const t of dinoTargets()){
+                const dx=t.pos.x-origin.x,dz=t.pos.z-origin.z,dist=Math.hypot(dx,dz);
+                if(dist> d.range || dist<1.0) continue;
+                // A broad rear/side arc, matching the heavy tail's sweeping motion.
+                const f=dinoForward(v), dot=(f.x*dx+f.z*dz)/dist;
+                if(dot>0.55) continue;
+                dinoHurt(t,d.damage,d.label);
             }
         }
-        function dinoFireball(v) {
-            const d = DINO_TYPES[v.kind];
-            const fwd = dinoForward(v);
-            const pos = v.group.position.clone().add(new THREE.Vector3(0, 2.6, 0)).addScaledVector(fwd, 3.2);
-            const ball = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff7a1a }));
-            ball.position.copy(pos);
-            scene.add(ball);
-            dinoProjectiles.push({ mesh: ball, vel: fwd.clone().multiplyScalar(0.9), life: 3, damage: d.damage, label: d.label });
-        }
-        function updateDinoProjectiles(dt) {
-            for (let i = dinoProjectiles.length - 1; i >= 0; i--) {
-                const p = dinoProjectiles[i];
-                p.life -= dt / 60;
-                p.mesh.position.addScaledVector(p.vel, dt);
-                const x = p.mesh.position.x, y = p.mesh.position.y, z = p.mesh.position.z;
-                let boom = p.life <= 0 || y < 0.2 || obstacleAt(x, y, z, 0.2);
-                if (!boom) {
-                    for (const t of dinoTargets()) {
-                        if (Math.hypot(t.pos.x - x, t.pos.z - z) < 2.2) { dinoHurt(t, p.damage, p.label); boom = true; break; }
-                    }
-                }
-                if (!boom && !ride && Math.hypot(camera.position.x - x, camera.position.z - z) < 2 && Math.abs(camera.position.y - y) < 2.5) {
-                    damagePlayer(25, null, 'Fireball');
-                    boom = true;
-                }
-                if (boom) {
-                    scene.remove(p.mesh);
-                    p.mesh.geometry.dispose();
-                    p.mesh.material.dispose();
-                    dinoProjectiles.splice(i, 1);
-                }
+        const raptorSwipeHand = new THREE.Group();
+        {
+            const hide = new THREE.MeshStandardMaterial({ color: 0x657b43, roughness: .86 });
+            const armShade = new THREE.MeshStandardMaterial({ color: 0x405b2c, roughness: .92 });
+            const claw = new THREE.MeshStandardMaterial({ color: 0xd8d0b5, roughness: .5 });
+            // A long raptor forearm with the hand at its far end. It rests low
+            // out of the way, then punches forward into view when clicked.
+            const upper = new THREE.Mesh(new THREE.CylinderGeometry(.105, .17, .88, 8), hide);
+            upper.rotation.x = Math.PI / 2;
+            upper.position.set(0, .015, -.43);
+            raptorSwipeHand.add(upper);
+            const wrist = new THREE.Mesh(new THREE.CylinderGeometry(.105, .13, .22, 8), armShade);
+            wrist.rotation.x = Math.PI / 2;
+            wrist.position.set(0, .005, -.91);
+            raptorSwipeHand.add(wrist);
+            const palm = new THREE.Mesh(new THREE.BoxGeometry(.25, .16, .29), hide);
+            palm.position.set(0, -.045, -1.08);
+            raptorSwipeHand.add(palm);
+            for (let i = 0; i < 3; i++) {
+                const x = (i - 1) * .105;
+                const finger = new THREE.Mesh(new THREE.BoxGeometry(.075, .105, .28), hide);
+                finger.position.set(x, -.075, -1.32);
+                finger.rotation.x = -.12;
+                raptorSwipeHand.add(finger);
+                const nail = new THREE.Mesh(new THREE.ConeGeometry(.042, .16, 5), claw);
+                nail.position.set(x, -.075, -1.51);
+                nail.rotation.x = -Math.PI / 2;
+                raptorSwipeHand.add(nail);
             }
+            raptorSwipeHand.position.set(.43, -.72, -.18);
+            raptorSwipeHand.rotation.set(-.12, -.18, -.18);
+            raptorSwipeHand.visible = false;
+            camera.add(raptorSwipeHand);
         }
         function dinoAttack(v) {
-            const d = DINO_TYPES[v.kind];
-            const now = performance.now();
-            if (now < (v.attackReadyAt || 0)) return;
-            v.attackReadyAt = now + d.cooldown;
-            if (d.attack === 'spit') dinoFireball(v); else dinoBite(v);
+            const d=DINO_TYPES[v.kind],now=performance.now();
+            if(!d||now<(v.attackReadyAt||0))return;
+            v.attackReadyAt=now+d.cooldown;v.attackStartedAt=now;
+            if(v.kind==='raptor'){
+                raptorSwipeHand.visible=true;
+                const origin=camera.position.clone(),fwd=dinoForward(v);
+                for(const t of dinoTargets()){
+                    const dx=t.pos.x-origin.x,dz=t.pos.z-origin.z,dist=Math.hypot(dx,dz);
+                    if(dist<=d.range&&dist>.3&&(fwd.x*dx+fwd.z*dz)/dist>.45)dinoHurt(t,d.damage,d.label);
+                }
+                showAnnouncement('RAPTOR SWIPE');
+            } else { dinoTailSweep(v); showAnnouncement('TAIL SWING'); }
         }
-
-        // Dino World: each ride is a dinosaur. Handling, seats and damage still come from the vehicle it replaces:
-        // jeep -> triceratops, motorbike -> raptor, tank -> T-rex.
-        function makeDinoMesh(type, color) {
-            const g = new THREE.Group();
-            const body = new THREE.Group();
-            body.rotation.y = Math.PI;   // the model's head is built toward +z; flip it so the front faces -z like the vehicles
-            g.add(body);
-            const skin = new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.05 });
-            const belly = new THREE.MeshStandardMaterial({ color: 0xc9b98a, roughness: 0.8 });
-            const dark = new THREE.MeshStandardMaterial({ color: 0x2a2a22, roughness: 0.9 });
-            const bone = new THREE.MeshStandardMaterial({ color: 0xe6dcc2, roughness: 0.6 });
-            const part = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => {
-                const m = new THREE.Mesh(geo, mat);
-                m.position.set(x, y, z);
-                m.rotation.set(rx, ry, rz);
-                m.castShadow = !LOW_END;
-                body.add(m);
-                return m;
-            };
-            if (type === 'triceratops') {                                   // triceratops
-                part(new THREE.BoxGeometry(1.9, 1.1, 3.0), skin, 0, 1.05, 0);
-                part(new THREE.BoxGeometry(1.6, 0.4, 2.6), belly, 0, 0.6, 0);
-                for (const sx of [-0.7, 0.7]) for (const sz of [-1.0, 1.0]) part(new THREE.BoxGeometry(0.5, 0.9, 0.5), skin, sx, 0.45, sz);
-                part(new THREE.BoxGeometry(1.5, 1.3, 1.4), skin, 0, 1.25, 2.2);
-                part(new THREE.BoxGeometry(2.2, 1.1, 0.2), belly, 0, 1.65, 1.45, -0.3);   // frill
-                for (const sx of [-0.5, 0.5]) part(new THREE.ConeGeometry(0.12, 0.9, 6), bone, sx, 1.45, 2.95, Math.PI / 2 - 0.4);
-                part(new THREE.BoxGeometry(0.8, 0.7, 1.6), skin, 0, 1.0, -2.2);           // tail
-            } else if (type === 'raptor') {                       // raptor
-                part(new THREE.BoxGeometry(0.9, 0.8, 2.2), skin, 0, 1.0, 0);
-                part(new THREE.BoxGeometry(0.6, 0.6, 0.9), skin, 0, 1.3, 1.3);           // neck and head
-                part(new THREE.BoxGeometry(0.45, 0.3, 0.8), belly, 0, 1.15, 1.85);       // jaw
-                part(new THREE.BoxGeometry(0.5, 0.4, 1.8), skin, 0, 0.95, -1.7);         // tail
-                for (const sx of [-0.3, 0.3]) for (const sz of [-0.35, 0.35]) part(new THREE.BoxGeometry(0.22, 0.8, 0.22), dark, sx, 0.4, sz);
-                part(new THREE.BoxGeometry(0.1, 0.12, 0.12), bone, 0.3, 1.45, 1.6);     // eye
-            } else {                                                 // T-rex
-                part(new THREE.BoxGeometry(2.4, 1.4, 4.2), skin, 0, 1.5, 0);
-                part(new THREE.BoxGeometry(1.5, 1.3, 1.8), skin, 0, 2.2, 2.8);           // head
-                part(new THREE.BoxGeometry(1.3, 0.4, 1.6), belly, 0, 1.75, 3.0);         // jaw
-                for (let t = 0; t < 4; t++) part(new THREE.ConeGeometry(0.07, 0.25, 4), bone, -0.5 + t * 0.33, 1.85, 3.9, Math.PI / 2);
-                part(new THREE.BoxGeometry(1.2, 1.0, 2.4), skin, 0, 1.3, -3.0);         // tail
-                for (const sx of [-0.9, 0.9]) part(new THREE.BoxGeometry(0.4, 0.5, 0.5), skin, sx, 1.7, 1.0);   // tiny arms
-                for (const sx of [-0.9, 0.9]) for (const sz of [-1.1, 1.1]) part(new THREE.BoxGeometry(0.9, 1.6, 0.9), skin, sx, 0.8, sz);
+        function makeDinoMesh(type,color) {
+            const g=new THREE.Group(), body=new THREE.Group(); body.rotation.y=Math.PI; g.add(body);
+            const skin=new THREE.MeshStandardMaterial({color,roughness:.78}), belly=new THREE.MeshStandardMaterial({color:0xc9b98a,roughness:.85}), dark=new THREE.MeshStandardMaterial({color:0x2a2a22,roughness:.9}), bone=new THREE.MeshStandardMaterial({color:0xded4b7,roughness:.6});
+            const part=(geo,mat,x,y,z,rx=0,ry=0,rz=0,parent=body)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.rotation.set(rx,ry,rz);m.castShadow=!LOW_END;parent.add(m);return m;};
+            if(type==='raptor'){
+                part(new THREE.BoxGeometry(1.0,.85,2.25),skin,0,1.0,0);
+                part(new THREE.BoxGeometry(.62,.58,1.0),skin,0,1.35,1.3);
+                part(new THREE.BoxGeometry(.48,.28,.8),belly,0,1.15,1.83);
+                const tail=new THREE.Group();tail.position.set(0,1.0,-.95);body.add(tail);part(new THREE.BoxGeometry(.5,.42,2.05),skin,0,0,-.85,0,0,0,tail);g.userData.tailPivot=tail;
+                for(const sx of [-.36,.36]){part(new THREE.BoxGeometry(.24,.82,.28),dark,sx,.42,-.3);const arm=part(new THREE.BoxGeometry(.18,.34,.55),skin,sx*1.7,1.08,.35,0,0,sx*.25);arm.userData.swipeArm=true;}
+                part(new THREE.BoxGeometry(.11,.12,.12),bone,.3,1.48,1.65);
+                for(const sx of [-.28,.28])part(new THREE.ConeGeometry(.09,.28,5),bone,sx,1.08,2.05,Math.PI/2);
+            } else {
+                part(new THREE.BoxGeometry(2.0,1.25,2.9),skin,0,1.05,0);
+                part(new THREE.BoxGeometry(1.65,.48,2.3),belly,0,.58,.05);
+                part(new THREE.BoxGeometry(1.35,.8,1.15),skin,0,1.35,1.72);
+                part(new THREE.BoxGeometry(1.0,.42,.95),belly,0,1.05,2.05);
+                for(const sx of [-.72,.72])for(const sz of [-.95,.95])part(new THREE.BoxGeometry(.48,.9,.58),skin,sx,.45,sz);
+                // Heavy armoured plates and a clubbed tail pivot that visibly winds up and sweeps.
+                for(let z=-.8;z<=.9;z+=.55)for(const sx of [-.72,.72])part(new THREE.ConeGeometry(.24,.48,5),dark,sx,1.72,z);
+                const tail=new THREE.Group();tail.position.set(0,1.0,-1.25);body.add(tail);
+                part(new THREE.BoxGeometry(.62,.55,1.8),skin,0,0,-.82,0,0,0,tail);
+                const club=part(new THREE.SphereGeometry(.62,8,7),dark,0,0,-1.78,0,0,0,tail);club.scale.set(1,.8,1.25);
+                for(const sx of [-.28,.28])part(new THREE.ConeGeometry(.16,.42,5),bone,sx,.12,-2.15,Math.PI/2,0,0,tail);
+                g.userData.tailPivot=tail;
             }
             return g;
         }
@@ -1814,7 +1975,7 @@
             const lamp = new THREE.MeshStandardMaterial({ color: 0xffe4a3, emissive: 0xffc76a, emissiveIntensity: 1.5 });
             const seatMat = new THREE.MeshStandardMaterial({ color: 0x252a2c, roughness: 0.9 });
             const add = (parent, geo, mat, x, y, z, rx=0, ry=0, rz=0) => {
-                const m = new THREE.Mesh(geo, mat); m.position.set(x,y,z); m.rotation.set(rx,ry,rz); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m;
+                const m = new THREE.Mesh(geo, mat); m.position.set(x,y,z); m.rotation.set(rx,ry,rz); m.castShadow = false; m.receiveShadow = false; parent.add(m); return m;
             };
             const wheelSet = [];
             const makeWheel = (x,y,z,r,width=.34) => {
@@ -1892,11 +2053,11 @@
             scene.add(group);
             vehicles.push({ id, type: dino ? dino.base : kind, kind: dino ? kind : null, label: def.label,
                 speed: def.speed, lift: def.lift, jumpPower: def.jumpPower, ramDamage: def.ramDamage,
-                group, home:{x,z}, riderId:null, curSpeed:0, wheelSpin:0, steering:0, doorOpen:0, health:100, maxHealth:100, verticalSpeed:0 });
+                group, home:{x,z}, riderId:null, curSpeed:0, wheelSpin:0, steering:0, doorOpen:0, health:dino?dino.health:100, maxHealth:dino?dino.health:100, verticalSpeed:0 });
         }
         function buildRideables() {
             vehicles.forEach(v=>scene.remove(v.group)); vehicles.length=0;
-            const plan = ACTIVE_MAP === 'forest' ? [] : ACTIVE_MAP === 'dino' ? ['triceratops','triceratops','raptor','raptor','trex'] : ['jeep','jeep','motorbike','motorbike','tank'];
+            const plan = ACTIVE_MAP === 'forest' || ACTIVE_MAP === 'slaughterhouse' ? [] : ACTIVE_MAP === 'dino' ? ['raptor','raptor','ankylosaurus','ankylosaurus'] : ['jeep','jeep','motorbike','motorbike','tank'];
             plan.forEach((type,i)=>{ let x=(i-2)*15,z=18; try{const sp=randomOpenSpot();x=sp.x;z=sp.z;}catch(err){} spawnVehicle(type,x,z,'veh'+i); });
         }
 
@@ -1917,7 +2078,7 @@
         buildDestructibles();
 
         const weather={mode:'clear',timer:0,particles:null,phase:0};
-        const rainCount=LOW_END?180:520, rainPositions=new Float32Array(rainCount*3);
+        const rainCount=LOW_END?70:240, rainPositions=new Float32Array(rainCount*3);
         const rainGeo=new THREE.BufferGeometry();
         for(let i=0;i<rainCount;i++){rainPositions[i*3]=(Math.random()-.5)*100;rainPositions[i*3+1]=Math.random()*28;rainPositions[i*3+2]=(Math.random()-.5)*100;}
         rainGeo.setAttribute('position',new THREE.BufferAttribute(rainPositions,3));
@@ -1926,10 +2087,10 @@
             weather.timer+=dt;
             if(weather.timer>95){weather.timer=0;weather.mode=['clear','rain','fog','storm'][Math.floor(Math.random()*4)];}
             const storm=weather.mode==='storm', wet=weather.mode==='rain'||storm, foggy=weather.mode==='fog';
-            rain.visible=wet; scene.fog.density=ACTIVE_MAP==='forest'?.12:foggy?.012:wet?.0045:.0025;
+            rain.visible=wet; scene.fog.density=ACTIVE_MAP==='forest'?.12:ACTIVE_MAP==='slaughterhouse'?.032:foggy?.012:wet?.0045:.0025;
             const bg=storm?0x101827:foggy?0x78828a:wet?0x182638:0x05070d;
-            scene.background.lerp(new THREE.Color(ACTIVE_MAP === 'dino' ? 0x9fdcf0 : ACTIVE_MAP === 'forest' ? 0x1d2a22 : bg),Math.min(1,dt*.35));
-            scene.fog.color.lerp(new THREE.Color(ACTIVE_MAP === 'dino' ? 0x9fdcf0 : ACTIVE_MAP === 'forest' ? 0x1d2a22 : bg),Math.min(1,dt*.35));
+            scene.background.lerp(new THREE.Color(ACTIVE_MAP === 'dino' ? 0x9fdcf0 : ACTIVE_MAP === 'forest' ? 0x1d2a22 : ACTIVE_MAP === 'slaughterhouse' ? 0x100d0d : bg),Math.min(1,dt*.35));
+            scene.fog.color.lerp(new THREE.Color(ACTIVE_MAP === 'dino' ? 0x9fdcf0 : ACTIVE_MAP === 'forest' ? 0x1d2a22 : ACTIVE_MAP === 'slaughterhouse' ? 0x171010 : bg),Math.min(1,dt*.35));
             dirLight.intensity=storm?.28:foggy?.5:wet?.48:.7;
             if(wet){const a=rain.geometry.attributes.position;for(let i=0;i<rainCount;i++){a.array[i*3+1]-=dt*(storm?30:22);if(a.array[i*3+1]<0){a.array[i*3+1]=24+Math.random()*8;a.array[i*3]=camera.position.x+(Math.random()-.5)*90;a.array[i*3+2]=camera.position.z+(Math.random()-.5)*90;}}a.needsUpdate=true;rain.position.set(camera.position.x,0,camera.position.z);}
             if(storm && Math.random()<dt*.018) { dirLight.intensity=2.2; setTimeout(()=>{if(weather.mode==='storm')dirLight.intensity=.28;},90); }
@@ -1981,9 +2142,10 @@
                     addKillfeedEntry(localPlayerName, bot.name, 'TANK');
                     showHitMarker(true);
                     onObjectiveEvent('botKill', { weapon: 'TANK' });
+                    bot.deaths = (bot.deaths || 0) + 1;
                     despawnCharacter(bot.mesh, bot.meshCore);
                     kills++; updateHUD();
-                    if (!wipeoutMode) setTimeout(() => { const sp = randomOpenSpot(); spawnBot(bot.isShooter, sp.x, sp.z, sp.y); }, 4000);
+                    if (!wipeoutMode) setTimeout(() => { const sp = randomOpenSpot(); spawnBot(bot.isShooter, sp.x, sp.z, sp.y, bot); }, 4000);
                 } else {
                     playSound('hit');
                     showHitMarker(false);
@@ -2047,6 +2209,7 @@
                 rig.legs.forEach(l => { l.rotation.x = 1.05; });
             }
             v.group.add(localRiderBody);
+            if(v.kind==='raptor') { v.group.visible=false; raptorSwipeHand.visible=true; }
             netEmit('mountVehicle',{id:v.id});
             const end=vehicleSeatWorld(v);
             camera.position.copy(end);
@@ -2054,7 +2217,7 @@
             rideCamera.userData.followingRide = true;
             v.doorOpen=0;
             currentWeaponMesh&&(currentWeaponMesh.visible=false);
-            showAnnouncement('DRIVE  •  PRESS '+keyLabel(KEYS.mount)+' TO EXIT');
+            showAnnouncement(v.kind==='raptor'?'RAPTOR  •  LEFT CLICK / MELEE TO SWIPE':'ANKYLOSAURUS  •  LEFT CLICK / MELEE TO SWING TAIL');
         }
         function findSafeVehicleExit(v){
             const sideDist=v.type==='tank'?2.65:(v.type==='jeep'?1.75:1.25);
@@ -2090,6 +2253,7 @@
             if (localRiderBody && localRiderBody.parent) localRiderBody.parent.remove(localRiderBody);
             localRiderBody = null;
             if(!v)return;
+            v.group.visible=true; raptorSwipeHand.visible=false;
             currentWeaponMesh&&(currentWeaponMesh.visible=true);
             v.riderId=null; v.curSpeed=0; v.doorOpen=0;
             if(!died){v.group.position.y=0; netEmit('dismountVehicle',{id:v.id,x:v.group.position.x,z:v.group.position.z});}
@@ -2098,6 +2262,21 @@
         function releaseRide(){if(ride){finishDismount(ride,false);}else{rideTransition=null;}}
         function updateRideables(){
             if(currentWeaponMesh)currentWeaponMesh.visible=!ride;
+            raptorSwipeHand.visible=!!(ride&&ride.kind==='raptor');
+            if(ride&&ride.kind==='raptor'&&ride.attackStartedAt){
+                const t=(performance.now()-ride.attackStartedAt)/390;
+                if(t>=1){
+                    ride.attackStartedAt=0;
+                    raptorSwipeHand.rotation.set(-.12,-.18,-.18);
+                    raptorSwipeHand.position.set(.43,-.72,-.18);
+                } else {
+                    // Fast pop-out, brief full extension, then a quick pull-back.
+                    const thrust=t<.28?t/.28:t<.48?1:1-(t-.48)/.52;
+                    const eased=thrust<.5?2*thrust*thrust:1-Math.pow(-2*thrust+2,2)/2;
+                    raptorSwipeHand.position.set(.43-eased*.08,-.72+eased*.48,-.18-eased*1.12);
+                    raptorSwipeHand.rotation.set(-.12-eased*.62,-.18+eased*.12,-.18-eased*.42);
+                }
+            }
             vehicles.forEach(v=>{
                 // Door motion runs independently of throttle, so doors visibly
                 // swing during both enter and exit transitions while stationary.
@@ -2118,12 +2297,19 @@
                     camera.position.y=floor+local.y;
                     placeVehicleUnderSeat(ride,camera.position);
                 }
+                if(ride.kind==='ankylosaurus' && ride.group.userData.tailPivot){
+                    const t=ride.attackStartedAt ? Math.min(1,(performance.now()-ride.attackStartedAt)/520) : 1;
+                    if(ride.attackStartedAt && t>=1) ride.attackStartedAt=0;
+                    const swing=ride.attackStartedAt ? Math.sin(t*Math.PI) : 0;
+                    ride.group.userData.tailPivot.rotation.y=swing*1.25;
+                    ride.group.userData.tailPivot.rotation.x=swing*.12;
+                }
                 ridePromptEl.style.display='none'; boostEl.style.display='none'; return;
             }
             boostEl.style.display='none';
             const near=gameStarted&&!isDead?nearestRideable():null;
             ridePromptEl.style.display=near?'block':'none';
-            if(near)ridePromptEl.innerText=`PRESS ${keyLabel(KEYS.mount)} TO ENTER ${near.type.toUpperCase()}`;
+            if(near)ridePromptEl.innerText=`PRESS ${keyLabel(KEYS.mount)} TO ENTER ${near.label.toUpperCase()}`;
         }
         function updateRideTransition(){
             if(!rideTransition)return;
@@ -2137,7 +2323,7 @@
                 }
                 // Keep the vehicle fixed while the camera moves into the seat.
                 // The seated follow is enabled only after the animation completes.
-                if(t>=1){camera.position.copy(tr.to);rideTransition=null;v.doorOpen=0;showAnnouncement('DRIVE  •  PRESS '+keyLabel(KEYS.mount)+' TO EXIT');}
+                if(t>=1){camera.position.copy(tr.to);rideTransition=null;v.doorOpen=0;showAnnouncement(v.kind==='raptor'?'RAPTOR  •  LEFT CLICK / MELEE TO SWIPE':'ANKYLOSAURUS  •  LEFT CLICK / MELEE TO SWING TAIL');}
             }else if(t>=1){camera.position.copy(tr.to);finishDismount(v,!!tr.died);}
         }
         function applyVehicleState(e) {
@@ -2156,19 +2342,20 @@
         function renderRide() {
             const transitionVehicle = rideTransition && rideTransition.vehicle;
             const showRideView = !!ride || !!transitionVehicle;
+            if(showRideView && (ride||transitionVehicle).kind==='raptor'){rideCamera.userData.followingRide=false;renderer.render(scene,camera);return;}
             if (showRideView) {
                 const v = ride || transitionVehicle;
                 const speed = Math.min(1, Math.abs(v.curSpeed || 0) / Math.max(0.01, v.speed));
                 const forward = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), v.group.rotation.y);
                 const focus = v.group.position.clone();
-                focus.y += v.type === 'tank' ? 1.55 : 1.15;
+                focus.y += v.kind==='ankylosaurus'?1.65:(v.type === 'tank' ? 1.55 : 1.15);
                 // Keep every vehicle slightly right of screen centre, with a little
                 // extra breathing room around it. Offset the camera to the vehicle's
                 // left so the vehicle itself sits to the right in the composition.
-                const desired = focus.clone().addScaledVector(forward, -(v.type === 'tank' ? 10.4 : 8.4) - speed * 1.25);
+                const desired = focus.clone().addScaledVector(forward, -(v.kind==='ankylosaurus'?10.2:(v.type === 'tank' ? 10.4 : 8.4)) - speed * 1.25);
                 const vehicleRight = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), v.group.rotation.y);
                 desired.addScaledVector(vehicleRight, -0.9);
-                desired.y += v.type === 'tank' ? 4.0 : 3.0;
+                desired.y += v.kind==='ankylosaurus'?4.0:(v.type === 'tank' ? 4.0 : 3.0);
                 // Seed the camera before it is rendered so mounting never flashes through first-person.
                 if (!rideCamera.userData.followingRide || (rideTransition && rideTransition.kind === 'enter')) {
                     rideCamera.position.copy(desired);
@@ -2196,7 +2383,7 @@
             const target=throttle*(ride.speed||0.3)*(ride.disabled?0:1);
             // Time-based acceleration gives all vehicles a clean launch instead of
             // the old very slow crawl. Braking/coasting is damped smoothly.
-            const accel=throttle!==0?0.095:0.12;
+            const accel=throttle!==0?(ride.kind==='raptor'?0.16:ride.kind==='ankylosaurus'?0.065:0.095):(ride.kind==='raptor'?0.15:0.12);
             const blend=1-Math.pow(1-accel,frameScale);
             ride.curSpeed=cur+(target-cur)*blend;
             if(Math.abs(ride.curSpeed)<0.002 && throttle===0) ride.curSpeed=0;
@@ -2206,7 +2393,7 @@
             const speedFactor=0.35+Math.min(1,Math.abs(ride.curSpeed)/Math.max(0.01,ride.speed))*0.65;
             // Turning is vehicle-relative and speed-sensitive; A/D no longer
             // strafes the vehicle sideways or fights the camera direction.
-            ride.group.rotation.y += ride.steering*0.022*speedFactor*frameScale*(ride.curSpeed<0?-1:1);
+            ride.group.rotation.y += ride.steering*(ride.kind==='raptor'?0.034:ride.kind==='ankylosaurus'?0.014:0.022)*speedFactor*frameScale*(ride.curSpeed<0?-1:1);
             ride.wheelSpin+=ride.curSpeed*frameScale*1.8;
             if(ride.damageLevel>.25) ride.curSpeed*=1-ride.damageLevel*.002;
             (ride.group.userData.wheels||[]).forEach(w=>{w.rotation.x=ride.wheelSpin;});
@@ -2216,7 +2403,8 @@
         function vehicleRam() {
             if (!ride || (ride.curSpeed || 0) < 0.18) return;
             const now = performance.now();
-            const dmg = ride.ramDamage || 25;
+            const dmg = ride.kind ? 0 : (ride.ramDamage || 25);
+            if(dmg<=0)return;
             const name = ride.label || 'Vehicle';
             const px = camera.position.x, pz = camera.position.z;
             ride.rammed = ride.rammed || {};
@@ -2239,9 +2427,10 @@
                     addKillfeedEntry(localPlayerName, bot.name, name);
                     showHitMarker(true);
                     onObjectiveEvent('botKill', { weapon: name });
+                    bot.deaths = (bot.deaths || 0) + 1;
                     despawnCharacter(bot.mesh, bot.meshCore);
                     kills++; updateHUD();
-                    if (!wipeoutMode) setTimeout(() => { const sp = randomOpenSpot(); spawnBot(bot.isShooter, sp.x, sp.z, sp.y); }, 4000);
+                    if (!wipeoutMode) setTimeout(() => { const sp = randomOpenSpot(); spawnBot(bot.isShooter, sp.x, sp.z, sp.y, bot); }, 4000);
                 } else {
                     playSound('hit');
                     showHitMarker(false);
@@ -2263,7 +2452,10 @@
             sniper: new THREE.MeshStandardMaterial({ color: 0x3e4a3a, roughness: 0.6, metalness: 0.4 }),
             chaingun: new THREE.MeshStandardMaterial({ color: 0x4f5548, roughness: 0.6, metalness: 0.4 }),
             revolver: new THREE.MeshStandardMaterial({ color: 0x6a5a48, roughness: 0.6, metalness: 0.4 }),
-            smg: new THREE.MeshStandardMaterial({ color: 0x5c5f58, roughness: 0.6, metalness: 0.4 })
+            smg: new THREE.MeshStandardMaterial({ color: 0x5c5f58, roughness: 0.6, metalness: 0.4 }),
+            cleaver: new THREE.MeshStandardMaterial({ color: 0x9b9b91, roughness: 0.34, metalness: 0.82 }),
+            chainsaw: new THREE.MeshStandardMaterial({ color: 0x9c3025, roughness: 0.62, metalness: 0.4 }),
+            crowbar: new THREE.MeshStandardMaterial({ color: 0x8a332b, roughness: 0.42, metalness: 0.78 })
         };
         const kitBodyGeo = new THREE.BoxGeometry(1.0, 0.6, 1.0);
         const kitBodyMat = new THREE.MeshStandardMaterial({ color: 0xd8d4c8, roughness: 0.6 });
@@ -2276,6 +2468,19 @@
         const grenadeTopMat = new THREE.MeshStandardMaterial({ color: 0x4f5a3c, roughness: 0.8 });
 
         function createPickupMesh(kind, type) {
+            if (kind === 'weapon' && type === 'cleaver') {
+                const g=new THREE.Group(); const handle=new THREE.Mesh(new THREE.BoxGeometry(0.18,0.18,0.75),new THREE.MeshStandardMaterial({color:0x4a3022,roughness:0.9})); handle.position.z=0.22; g.add(handle);
+                const blade=new THREE.Mesh(new THREE.BoxGeometry(0.92,0.12,0.58),pickupMats.cleaver); blade.position.set(0.05,0.02,-0.28); blade.rotation.y=-0.12; g.add(blade); return g;
+            }
+            if (kind === 'weapon' && type === 'chainsaw') {
+                const g=new THREE.Group(); const body=new THREE.Mesh(new THREE.BoxGeometry(0.72,0.42,0.78),pickupMats.chainsaw); g.add(body);
+                const bar=new THREE.Mesh(new THREE.BoxGeometry(0.18,0.12,1.05),pickupMats.cleaver); bar.position.z=-0.78; g.add(bar);
+                const grip=new THREE.Mesh(new THREE.BoxGeometry(0.12,0.16,0.42),new THREE.MeshStandardMaterial({color:0x202020})); grip.position.set(0,0.28,0.05); g.add(grip); return g;
+            }
+            if (kind === 'weapon' && type === 'crowbar') {
+                const g=new THREE.Group(); const shaft=new THREE.Mesh(new THREE.BoxGeometry(0.12,0.12,1.25),pickupMats.crowbar); g.add(shaft);
+                const hook=new THREE.Mesh(new THREE.BoxGeometry(0.12,0.12,0.42),pickupMats.crowbar); hook.position.set(0,0.06,-0.62); hook.rotation.x=0.8; g.add(hook); return g;
+            }
             if (kind === 'weapon') return new THREE.Mesh(pickupBoxGeo, pickupMats[type]);
             const group = new THREE.Group();
             if (kind === 'kit') {
@@ -2306,7 +2511,7 @@
             const crate = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.7, 0.9), body);
             const strap = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.1, 0.94), band);
             crate.add(strap);
-            crate.castShadow = true;
+            crate.castShadow = false;
             return crate;
         }
 
@@ -2351,6 +2556,18 @@
         }
         function randomPickupSpots() {
             const spot = (id) => { const p = findClearSpot(); return { id: id, x: p.x, z: p.z, y: p.y || 0 }; };
+            if (ACTIVE_MAP === 'slaughterhouse') return {
+                weapons: [
+                    {id:'w0',type:'shotgun',x:12,z:17,y:0},
+                    {id:'w1',type:'cleaver',x:-48,z:52,y:0},
+                    {id:'w2',type:'chainsaw',x:80,z:-36,y:0},
+                    {id:'w3',type:'crowbar',x:-80,z:-54,y:0},
+                    {id:'w4',type:'smg',x:78,z:61,y:0}
+                ],
+                kits: [{id:'k0',x:-8,z:-18},{id:'k1',x:8,z:18},{id:'k2',x:0,z:-49}],
+                grenades: [{id:'g0',x:-38,z:0},{id:'g1',x:38,z:0}],
+                supplies: [{id:'s0',x:-48,z:-53},{id:'s1',x:48,z:53}]
+            };
             return {
                 weapons: [Object.assign(spot('w0'), { type: 'shotgun' }), Object.assign(spot('w1'), { type: 'sniper' }),
                          Object.assign(spot('w2'), { type: 'chaingun' }), Object.assign(spot('w3'), { type: 'revolver' }), Object.assign(spot('w4'), { type: 'smg' })],
@@ -2359,12 +2576,32 @@
                 supplies: [spot('s0'), spot('s1'), spot('s2')]
             };
         }
+        // Dropped guns: a dead player's (or bot's) gun lies where they fell. Picking it up takes it.
+        let dropCount = 0;
+        function dropGun(type, x, z) {
+            if (!type || type === 'melee') return;
+            const mesh = createPickupMesh('weapon', WEAPON_TYPES[type] ? type : (pickupMats[type] ? type : 'shotgun'));
+            mesh.position.set(x, 0.5, z);
+            scene.add(mesh);
+            pickupItems.push({ kind: 'weapon', id: 'drop' + (++dropCount), type: type, mesh: mesh, active: true, dropped: true });
+        }
+        function dropActiveWeapon(pos) {
+            const w = inventory[activeSlot];
+            if (w && w.type) dropGun(w.type, pos.x, pos.z);
+        }
+
         function takePickup(item) {
+            if (item.dropped) {
+                scene.remove(item.mesh);
+                const di = pickupItems.indexOf(item);
+                if (di >= 0) pickupItems.splice(di, 1);
+                return;
+            }
             setPickupActive(item, false);
             if (gameMode === 'online') {
                 netEmit('pickupTaken', { kind: item.kind, id: item.id });
             } else {
-                const delay = item.kind === 'weapon' ? WEAPON_RESPAWN_MS : item.kind === 'kit' ? KIT_RESPAWN_MS : item.kind === 'supply' ? SUPPLY_RESPAWN_MS : GRENADE_RESPAWN_MS;
+                const delay = item.kind === 'weapon' ? (item.type === 'chainsaw' ? 45000 : WEAPON_RESPAWN_MS) : item.kind === 'kit' ? KIT_RESPAWN_MS : item.kind === 'supply' ? SUPPLY_RESPAWN_MS : GRENADE_RESPAWN_MS;
                 setTimeout(() => setPickupActive(item, true), delay);
             }
         }
@@ -2506,7 +2743,7 @@
                 case 'grenadeKill':
                     return { kind: kind, target: 1, progress: 0, text: 'Kill a bot with a grenade' };
                 case 'weapon': {
-                    const w = Math.random() < 0.5 ? 'shotgun' : 'sniper';
+                    const w = ACTIVE_MAP === 'slaughterhouse' ? (Math.random() < 0.5 ? 'shotgun' : 'cleaver') : (Math.random() < 0.5 ? 'shotgun' : 'sniper');
                     return { kind: kind, weapon: w, target: 1, progress: 0, text: `Get the ${w === 'sniper' ? 'SNIPER' : 'SHOTGUN'}` };
                 }
                 case 'crates':
@@ -2743,9 +2980,10 @@
                     addKillfeedEntry(localPlayerName, bot.name, 'Grenade');
                     showHitMarker(true);
                     onObjectiveEvent('botKill', { weapon: 'Grenade' });
+                    bot.deaths = (bot.deaths || 0) + 1;
                     despawnCharacter(bot.mesh, bot.meshCore);
                     kills++; updateHUD();
-                    if (!wipeoutMode) setTimeout(() => { const sp = randomOpenSpot(); spawnBot(bot.isShooter, sp.x, sp.z, sp.y); }, 4000);
+                    if (!wipeoutMode) setTimeout(() => { const sp = randomOpenSpot(); spawnBot(bot.isShooter, sp.x, sp.z, sp.y, bot); }, 4000);
                 }
             });
 
@@ -2833,14 +3071,14 @@
 
         const HEADSHOT_MULT = 2.5;
         const activeBullets = [];
-        // Crashing (a sudden stop) hurts the vehicle, and the bar for the ride you're in is kept up to date.
+        // Normal vehicles take half their previous crash damage; dinosaurs are crash-proof.
         let lastRideSpeed = 0;
         function updateVehicleCrash() {
             const bar = document.getElementById('veh-track');
             if (!ride) { lastRideSpeed = 0; bar.style.display = 'none'; return; }
             const sp = Math.abs(ride.curSpeed || 0);
             const drop = lastRideSpeed - sp;
-            if (drop > 0.08) damageVehicle(ride, drop * 220);
+            if (drop > 0.08 && !ride.kind) damageVehicle(ride, drop * 110);
             lastRideSpeed = sp;
             bar.style.display = 'block';
             document.getElementById('veh-fill').style.width = Math.max(0, ride.health / ride.maxHealth * 100) + '%';
@@ -2852,6 +3090,23 @@
             const t = len2 > 0 ? Math.max(0, Math.min(1, p.clone().sub(a).dot(ab) / len2)) : 0;
             return a.clone().addScaledVector(ab, t).distanceTo(p);
         }
+        function createBulletImpact(point, kind='concrete') {
+            const palette = kind === 'metal' ? [0xffd27a, 0xffa43a] : kind === 'wood' ? [0xb47a43, 0x704321] : kind === 'blood' ? [0x9f2028, 0x5f1119] : [0xb8b8b0, 0x777b80];
+            const group = new THREE.Group();
+            const core = new THREE.Mesh(new THREE.SphereGeometry(kind === 'blood' ? 0.075 : 0.045, 6, 5), new THREE.MeshBasicMaterial({ color: palette[0] }));
+            group.add(core);
+            if (kind === 'metal' || kind === 'wood') {
+                for (let i = 0; i < 3; i++) {
+                    const end = new THREE.Vector3((Math.random() - .5) * .34, Math.random() * .24, (Math.random() - .5) * .34);
+                    const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), end]);
+                    group.add(new THREE.Line(geo, new THREE.LineBasicMaterial({ color: palette[i % 2], transparent: true, opacity: .9 })));
+                }
+            }
+            group.position.copy(point);
+            scene.add(group);
+            setTimeout(() => { scene.remove(group); group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); }, kind === 'blood' ? 380 : 520);
+        }
+
         function spawnBullet(origin, direction, weapon) {
             const bGeo = new THREE.BoxGeometry(0.1, 0.1, 0.6);
             const bMat = new THREE.MeshBasicMaterial({ color: weapon.color });
@@ -2936,7 +3191,15 @@
 
         // ---------- BOT WEAPONS AND AI ----------
         const BOT_RANGE_PREF = { shotgun: 5, smg: 10, pistol: 12, revolver: 16, rifle: 20, sniper: 35 };
-        const BOT_GUN_TYPES = ['rifle', 'pistol', 'smg', 'shotgun', 'sniper', 'revolver'];
+        const BOT_GUN_TYPES = ACTIVE_MAP === 'slaughterhouse' ? ['rifle','pistol','smg','shotgun'] : ['rifle', 'pistol', 'smg', 'shotgun', 'sniper', 'revolver'];
+        // Bot difficulty affects reaction, accuracy, damage, fire tempo and movement.
+        const BOT_DIFFICULTY = {
+            easy:   { accuracy: 0.48, damage: 0.72, reaction: 1.8, fireRate: 1.35, movement: 0.82 },
+            normal: { accuracy: 1.00, damage: 1.00, reaction: 1.0, fireRate: 1.00, movement: 1.00 },
+            hard:   { accuracy: 1.22, damage: 1.15, reaction: 0.72, fireRate: 0.82, movement: 1.12 },
+            insane: { accuracy: 1.48, damage: 1.32, reaction: 0.48, fireRate: 0.68, movement: 1.25 }
+        };
+        let botDifficultySettings = BOT_DIFFICULTY[botDifficulty] || BOT_DIFFICULTY.normal;
 
         function pickBotLoadout(isShooter) {
             const pool = [...BOT_GUN_TYPES].sort(() => Math.random() - 0.5);
@@ -2953,7 +3216,7 @@
                 const m = new THREE.Mesh(new THREE.BoxGeometry(...part.size), idx === 0 ? dark : mat);
                 m.position.set(part.pos[0], part.pos[1], -part.pos[2]);
                 if (part.rot) m.rotation.set(part.rot[0], -part.rot[1], part.rot[2]);
-                m.castShadow = true;
+                m.castShadow = false;
                 g.add(m);
             });
             g.scale.setScalar(0.7);
@@ -2983,13 +3246,13 @@
         function botFire(bot, w) {
             const now = performance.now();
             bot.mags[bot.weaponType] -= 1;
-            bot.nextShotAt = now + w.fireRate * 1.8;   // bots fire slower than players
+            bot.nextShotAt = now + w.fireRate * 2.5 * botDifficultySettings.fireRate;   // difficulty-scaled bot tempo
             bot.lastFireAt = now;
             const origin = bot.gunMesh ? bot.gunMesh.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(bot.mesh.position.x, 1.4, bot.mesh.position.z);
             const aim = camera.position.clone().add(new THREE.Vector3(0, -0.25, 0));
             const dist = origin.distanceTo(aim);
             const clear = clearLineOfSight(origin.x, origin.y, origin.z, aim.x, aim.y, aim.z) && !smokeBetween(origin, aim);
-            const acc = Math.max(0.15, Math.min(0.8, 0.8 - (dist / w.range) * 0.5)) * (bot.isShooter ? 1 : 0.6);
+            const acc = Math.max(0.04, Math.min(0.72, 0.52 - (dist / w.range) * 0.32)) * (bot.isShooter ? 0.72 : 0.48) * botDifficultySettings.accuracy;
             const hit = clear && Math.random() < acc;
             const end = hit ? aim : aim.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2.5, (Math.random() - 0.5) * 2.5, (Math.random() - 0.5) * 2.5));
             const geo = new THREE.BufferGeometry().setFromPoints([origin, end]);
@@ -2998,15 +3261,81 @@
             setTimeout(() => { scene.remove(line); geo.dispose(); line.material.dispose(); }, 110);
             try { playSound(w.soundKey || bot.weaponType); } catch (e) { /* audio not ready */ }
             if (hit) {
-                const dmg = Math.round(w.damage * 0.6 * (w.pellets ? w.pellets * 0.5 : 1));
+                const dmg = Math.round(w.damage * 0.45 * (w.pellets ? w.pellets * 0.5 : 1) * botDifficultySettings.damage);
                 if (coopOn) netEmit('hitPlayer', { targetId: socket.id, damage: dmg, weapon: 'Bot' });
-                else damagePlayer(dmg, null, 'Bot');
+                else damagePlayer(dmg, null, 'Bot', bot);
             }
         }
 
         // Per-bot brain: remembers the player, picks weapons by range, strafes at a preferred distance,
         // takes cover when hurt, reloads, and searches the last known spot after losing sight.
+        // Bosses: lots of health, a map-specific look on the final wave, and strong attacks.
+        function makeSkinwalker() {
+            const g = new THREE.Group();
+            const dark = new THREE.MeshStandardMaterial({ color: 0x1a1410, roughness: 0.9 });
+            const eye = new THREE.MeshBasicMaterial({ color: 0xff3322 });
+            const add = (geo, mat, x, y, z, rz = 0) => {
+                const m = new THREE.Mesh(geo, mat);
+                m.position.set(x, y, z);
+                m.rotation.z = rz;
+                g.add(m);
+                return m;
+            };
+            add(new THREE.BoxGeometry(0.9, 1.6, 0.6), dark, 0, 2.6, 0);            // torso
+            add(new THREE.BoxGeometry(0.6, 0.6, 0.6), dark, 0, 3.7, 0);            // head
+            for (const s of [-1, 1]) {
+                add(new THREE.BoxGeometry(0.25, 2.0, 0.25), dark, s * 0.7, 2.3, 0.1, -s * 0.15);   // long arms
+                add(new THREE.BoxGeometry(0.3, 2.2, 0.3), dark, s * 0.3, 1.1, 0);                  // legs
+                add(new THREE.ConeGeometry(0.1, 1.3, 6), dark, s * 0.3, 4.4, -0.1, s * 0.5);       // antlers
+            }
+            add(new THREE.BoxGeometry(0.2, 0.1, 0.05), eye, -0.15, 3.75, 0.31);
+            add(new THREE.BoxGeometry(0.2, 0.1, 0.05), eye, 0.15, 3.75, 0.31);
+            return g;
+        }
+        function applyBossLook(bot, finalBoss) {
+            bot.isBoss = true;
+            if (!finalBoss) { bot.mesh.scale.setScalar(2.15); return; }
+            bot.mesh.children.forEach(c => { c.visible = false; });
+            let model;
+            if (ACTIVE_MAP === 'dino') { model = makeDinoMesh('ankylosaurus', 0x65724a); model.scale.setScalar(1.6); }
+            else if (ACTIVE_MAP === 'forest') { model = makeSkinwalker(); model.scale.setScalar(1.4); }
+            else { bot.mesh.scale.setScalar(2.6); return; }
+            bot.mesh.add(model);
+        }
+        function bossHitPlayer(dmg, label) {
+            if (coopOn) netEmit('hitPlayer', { targetId: socket.id, damage: dmg, weapon: 'Bot' });
+            else damagePlayer(dmg, null, label);
+        }
+        function bossProjectile(bot, dmg) {
+            const origin = bot.mesh.position.clone().add(new THREE.Vector3(0, 3, 0));
+            const aim = camera.position.clone().add(new THREE.Vector3(0, -0.4, 0));
+            const vel = aim.clone().sub(origin).normalize().multiplyScalar(0.7);
+            const ball = new THREE.Mesh(new THREE.SphereGeometry(0.8, 10, 8),
+                new THREE.MeshBasicMaterial({ color: ACTIVE_MAP === 'dino' ? 0x9dff3a : 0x9a1ad0 }));
+            ball.position.copy(origin);
+            scene.add(ball);
+            dinoProjectiles.push({ mesh: ball, vel: vel, life: 4, damage: 0, playerDamage: dmg, label: 'Boss' });
+        }
+        function bossBrain(bot, pos, seesPlayer) {
+            const now = performance.now();
+            const dx = camera.position.x - pos.x, dz = camera.position.z - pos.z;
+            const dist = Math.hypot(dx, dz) || 1;
+            bot.mesh.rotation.y = Math.atan2(dx, dz);
+            if (dist > 7) {
+                const nx = pos.x + dx / dist * 0.05, nz = pos.z + dz / dist * 0.05;
+                if (botCanStand(nx, nz)) { pos.x = nx; pos.z = nz; }
+            }
+            if (!seesPlayer) return;
+            if (dist < 7) {
+                if (now > (bot.slamAt || 0)) { bot.slamAt = now + 1500; bossHitPlayer(45, 'Slam'); }
+            } else if (now > (bot.shotAt || 0)) {
+                bot.shotAt = now + 2500;
+                bossProjectile(bot, 35);
+            }
+        }
+
         function updateBotAI(bot, pos, seesPlayer) {
+            if (bot.isBoss) { bossBrain(bot, pos, seesPlayer); return; }
             const now = performance.now();
             const cam = camera.position;
             const dx = cam.x - pos.x, dz = cam.z - pos.z;
@@ -3031,7 +3360,7 @@
             }
 
             // Movement target.
-            let target = null, speed = 0.05;
+            let target = null, speed = 0.05 * botDifficultySettings.movement;
             bot.stance = 'stand';
             if (bot.health < 40 && (engaged || hunting)) {
                 if (!bot.cover || now > (bot.coverUntil || 0)) { bot.cover = findCover(bot); bot.coverUntil = now + 4000; }
@@ -3052,7 +3381,7 @@
                 };
             } else if (hunting) {
                 target = bot.lastKnown;
-                speed = 0.06;
+                speed = 0.06 * botDifficultySettings.movement;
             } else {
                 if (!bot.target || bot.think <= 0 || Math.hypot(bot.target.x - pos.x, bot.target.z - pos.z) < 1) {
                     bot.target = bot.health < 50 ? findCover(bot) : randomOpenSpot();
@@ -3075,7 +3404,7 @@
             // Fire after a short reaction delay from first sighting.
             const w = WEAPON_TYPES[bot.weaponType];
             if (seesPlayer && w && dist <= w.range && now >= (bot.nextShotAt || 0) && !bot.reloadUntil) {
-                if (!bot.reactAt) bot.reactAt = now + 350 + Math.random() * 450;
+                if (!bot.reactAt) bot.reactAt = now + (700 + Math.random() * 600) * botDifficultySettings.reaction;
                 if (now >= bot.reactAt && (bot.isShooter || dist < 14)) botFire(bot, w);
             } else if (!seesPlayer) {
                 bot.reactAt = 0;
@@ -3094,7 +3423,8 @@
             };
         }
 
-        function spawnBot(isShooter, x, z, y = 0) {
+        let nextBotCallsign = 1;
+        function spawnBot(isShooter, x, z, y = 0, previousBot = null) {
             const botGroup = new THREE.Group();
             buildCharacterParts(botGroup, randomBotAppearance());
 
@@ -3104,7 +3434,8 @@
             hitMesh.position.y = 1.1; botGroup.add(hitMesh);
             hitMesh.geometry.computeBoundingBox();
             const botBox = new THREE.Box3(); botBox.setFromObject(hitMesh);
-            const bot = { mesh: botGroup, meshCore: hitMesh, parts: [], stance: 'stand', seenAt: 0, isShooter: isShooter, health: 100, shootCooldown: 0, patrolTimer: Math.random() * 100, name: 'Bot_Alpha', target: null, think: 0 };
+            const bot = { mesh: botGroup, meshCore: hitMesh, parts: [], stance: 'stand', seenAt: 0, isShooter: isShooter, health: 100, shootCooldown: 0, patrolTimer: Math.random() * 100, name: previousBot ? previousBot.name : `BOT-${String(nextBotCallsign++).padStart(2, '0')}`, kills: previousBot ? (previousBot.kills || 0) : 0, deaths: previousBot ? (previousBot.deaths || 0) : 0, target: null, think: 0 };
+            if (previousBot) { const oldIndex = bots.indexOf(previousBot); if (oldIndex >= 0) bots.splice(oldIndex, 1); }
             bots.push(bot);
             obstacles.push({ mesh: hitMesh, box: botBox, isBot: true, bot: bot });
             bot.loadout = pickBotLoadout(isShooter);
@@ -3114,13 +3445,7 @@
         }
 
         function startBots() {
-            if (ACTIVE_MAP !== 'house') {
-                spawnBot(false, -30, -30);
-                spawnBot(false, 30, -40);
-                spawnBot(true, -40, 20);
-                spawnBot(true, 50, 40);
-            }
-            const count = ACTIVE_MAP === 'house' ? 8 : 4;
+            const count = ACTIVE_MAP === 'house' ? 8 : ACTIVE_MAP === 'slaughterhouse' ? 3 : Math.round(ARENA / 28);
             for (let i = 0; i < count; i++) {
                 const sp = randomOpenSpot();
                 spawnBot(i % 2 === 0, sp.x, sp.z, sp.y);
@@ -3145,6 +3470,11 @@
 
         function randomOpenSpot() {
             if (ACTIVE_MAP === 'house') return houseRandomSpot();
+            if (ACTIVE_MAP === 'slaughterhouse') {
+                const spots = [{x:-8,z:-18},{x:8,z:-18},{x:-8,z:18},{x:8,z:18},{x:0,z:38},{x:-18,z:0,y:6},{x:18,z:0,y:6}];
+                const p = spots[Math.floor(Math.random()*spots.length)];
+                return {x:p.x,y:p.y||0,z:p.z};
+            }
             const R = ARENA - 15;
             let p, tries = 0;
             do {
@@ -3226,19 +3556,26 @@
         }
 
         let meleeReadyAt = 0, meleeSwingStart = -1e9;
+        let meleeComboCount = 0, meleeLastAt = 0, meleeSwingStyle = 0, meleeComboFinisher = false;
 
-        function inMeleeArc(eye, dir, target) {
+        function inMeleeArc(eye, dir, target, range=3.0) {
             const v = target.clone().sub(eye);
-            if (v.length() > 2.6) return false;
-            return v.normalize().dot(dir) > 0.6;
+            if (v.length() > range) return false;
+            return v.normalize().dot(dir) > 0.52;
         }
-        function doMelee() {
+        function doMelee(type=null) {
             if (!gameStarted || isDead || matchOver || chatOpen || ride) return;
             if (document.pointerLockElement !== document.body) return;
             const now = performance.now();
+            const spec = type && WEAPON_TYPES[type] ? WEAPON_TYPES[type] : null;
             if (now < meleeReadyAt) return;
-            meleeReadyAt = now + 3000;
+            meleeReadyAt = now + (spec ? spec.meleeCooldown : 650);
             meleeSwingStart = now;
+            meleeComboCount = now - meleeLastAt < 950 ? (meleeComboCount % 3) + 1 : 1;
+            meleeLastAt = now;
+            meleeSwingStyle = meleeComboCount - 1;
+            meleeComboFinisher = meleeComboCount === 3;
+            const comboDamage = (spec ? spec.meleeDamage : 40) * (meleeComboFinisher ? 1.22 : 1);
 
             const dir = new THREE.Vector3();
             camera.getWorldDirection(dir);
@@ -3247,19 +3584,20 @@
             bots.forEach(bot => {
                 if (hit || bot.health <= 0) return;
                 const p = new THREE.Vector3(bot.mesh.position.x, bot.mesh.position.y + 1.1, bot.mesh.position.z);
-                if (!inMeleeArc(eye, dir, p)) return;
+                if (!inMeleeArc(eye, dir, p, spec ? spec.meleeRange : 2.6)) return;
                 hit = true;
-                bot.health -= 40;
+                bot.health -= comboDamage;
                 playSound('hit');
                 showHitMarker(false);
                 if (bot.health <= 0) {
                     playSound('kill');
-                    addKillfeedEntry(localPlayerName, bot.name, 'Melee');
+                    addKillfeedEntry(localPlayerName, bot.name, spec ? spec.name : 'Melee');
                     showHitMarker(true);
-                    onObjectiveEvent('botKill', { weapon: 'Melee' });
+                    onObjectiveEvent('botKill', { weapon: spec ? spec.name : 'Melee' });
+                    bot.deaths = (bot.deaths || 0) + 1;
                     despawnCharacter(bot.mesh, bot.meshCore);
                     kills++; updateHUD();
-                    if (!wipeoutMode) setTimeout(() => { const sp = randomOpenSpot(); spawnBot(bot.isShooter, sp.x, sp.z, sp.y); }, 4000);
+                    if (!wipeoutMode) setTimeout(() => { const sp = randomOpenSpot(); spawnBot(bot.isShooter, sp.x, sp.z, sp.y, bot); }, 4000);
                 }
             });
             if (!hit) {
@@ -3267,9 +3605,9 @@
                     if (hit || remotePlayers[id].dead) return;
                     const rp = remotePlayers[id];
                     const p = new THREE.Vector3(rp.mesh.position.x, rp.mesh.position.y + 1.1, rp.mesh.position.z);
-                    if (!inMeleeArc(eye, dir, p)) return;
+                    if (!inMeleeArc(eye, dir, p, spec ? spec.meleeRange : 2.6)) return;
                     hit = true;
-                    netEmit('hitPlayer', { targetId: id, damage: 40, weapon: 'Melee' });
+                    netEmit('hitPlayer', { targetId: id, damage: comboDamage, weapon: spec ? spec.name : 'Melee' });
                     playSound('hit');
                     showHitMarker(false);
                 });
@@ -3341,23 +3679,34 @@
                 { size: [0.05, 0.2, 0.06], pos: [0.3, -0.38, -0.66] }
             ]
         };
-        const WEAPON_SLOT = { rifle: 0, pistol: 1, shotgun: 2, sniper: 3, chaingun: 4, revolver: 5, smg: 6 };
+        WEAPON_TYPES.cleaver = { name:'Cleaver', color:0x9b9b91, melee:true, meleeDamage:78, meleeRange:3.2, meleeCooldown:560, magSize:1, reserve:0, fireRate:780,
+            parts:[{size:[0.13,0.14,0.58],pos:[0.3,-0.3,-0.48]},{size:[0.5,0.1,0.42],pos:[0.3,-0.2,-0.88]}] };
+        WEAPON_TYPES.chainsaw = { name:'Chainsaw', color:0x9c3025, melee:true, meleeDamage:34, meleeRange:3.3, meleeCooldown:210, magSize:1, reserve:0, fireRate:260, auto:true,
+            parts:[{size:[0.25,0.25,0.62],pos:[0.3,-0.29,-0.48]},{size:[0.12,0.12,0.82],pos:[0.3,-0.2,-1.05]},{size:[0.12,0.22,0.22],pos:[0.3,-0.1,-0.42]}] };
+        WEAPON_TYPES.crowbar = { name:'Crowbar', color:0x8a332b, melee:true, meleeDamage:56, meleeRange:3.4, meleeCooldown:420, magSize:1, reserve:0, fireRate:560,
+            parts:[{size:[0.1,0.1,1.0],pos:[0.3,-0.26,-0.65]},{size:[0.1,0.1,0.32],pos:[0.3,-0.2,-1.12],rot:[0.55,0,0]}] };
+        const WEAPON_SLOT = ACTIVE_MAP === 'slaughterhouse'
+            ? { rifle:0, pistol:1, shotgun:2, cleaver:3, chainsaw:4, crowbar:5, smg:6 }
+            : { rifle: 0, pistol: 1, shotgun: 2, sniper: 3, chaingun: 4, revolver: 5, smg: 6 };
         const NUM_SLOTS = 7;
         const SLOT_ACTIONS = ['slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'slot6', 'slot7'];
-        const SLOT_NAMES = ['RIFLE', 'PISTOL', 'SHOTGUN', 'SNIPER', 'CHAINGUN', 'REVOLVER', 'SMG'];
+        const SLOT_NAMES = ACTIVE_MAP === 'slaughterhouse'
+            ? ['RIFLE','PISTOL','SHOTGUN','CLEAVER','CHAINSAW','CROWBAR','SMG']
+            : ['RIFLE', 'PISTOL', 'SHOTGUN', 'SNIPER', 'CHAINGUN', 'REVOLVER', 'SMG'];
 
         function makeWeapon(type) {
             const w = WEAPON_TYPES[type];
-            return { name: w.name, ammo: w.magSize, maxAmmo: w.magSize, reserve: w.reserve, damage: w.damage,
+            return { type, name: w.name, ammo: w.magSize, maxAmmo: w.magSize, reserve: w.reserve, damage: w.damage,
                      range: w.range, pellets: w.pellets, parts: w.parts, color: dinoColor(type, w.color),
                      fireRate: w.fireRate, soundKey: w.soundKey,
-                     spinUpMs: w.spinUpMs, spinMs: w.spinUpMs ? 0 : undefined, nextShotAt: 0, heat: 0, overheatUntil: 0, auto: !!w.auto };
+                     spinUpMs: w.spinUpMs, spinMs: w.spinUpMs ? 0 : undefined, nextShotAt: 0, heat: 0, overheatUntil: 0, auto: !!w.auto, melee: !!w.melee };
         }
 
         let inventory = [makeWeapon('rifle'), makeWeapon('pistol'), null, null, null, null, makeWeapon('smg')];
         let fireHeld = false;
         let lastAutoT = performance.now();
         function fireWeapon(weapon) {
+            if (weapon && weapon.melee) { doMelee(weapon.type); return; }
             const now = performance.now();
             if (now < (weapon.nextShotAt || 0)) return;
             if (weapon.spinUpMs !== undefined && now < (weapon.overheatUntil || 0)) return;
@@ -3377,6 +3726,33 @@
             if (currentWeaponMesh) currentWeaponMesh.position.z += 0.016;
             const dir = new THREE.Vector3();
             camera.getWorldDirection(dir);
+            // Very light aim assist: a tiny one-shot correction, never target lock or tracking.
+            // Targets must already be close to the crosshair and have a clear line of sight.
+            if (!ride) {
+                const assistOrigin = camera.position;
+                let bestTarget = null, bestDot = 0.986, bestDist = 58;
+                const considerAimTarget = (x, y, z, alive) => {
+                    if (!alive) return;
+                    const target = new THREE.Vector3(x, y, z);
+                    const toTarget = target.sub(assistOrigin);
+                    const dist = toTarget.length();
+                    if (dist < 1.5 || dist > bestDist) return;
+                    const dot = dir.dot(toTarget.normalize());
+                    if (dot <= bestDot) return;
+                    if (!clearLineOfSight(assistOrigin.x, assistOrigin.y, assistOrigin.z, x, y, z)) return;
+                    bestDot = dot; bestDist = dist; bestTarget = new THREE.Vector3(x, y, z);
+                };
+                bots.forEach(bot => {
+                    if (bot.health > 0) considerAimTarget(bot.mesh.position.x, bot.mesh.position.y + 1.05, bot.mesh.position.z, true);
+                });
+                Object.values(remotePlayers).forEach(rp => {
+                    if (!rp.dead) considerAimTarget(rp.mesh.position.x, rp.mesh.position.y + 1.08, rp.mesh.position.z, true);
+                });
+                if (bestTarget) {
+                    const desired = bestTarget.sub(assistOrigin).normalize();
+                    dir.lerp(desired, 0.045).normalize();
+                }
+            }
             const spawnPos = camera.position.clone().addScaledVector(dir, ride && ride.type === 'motorbike' ? 2.25 : 0.5);
             if (ride && ride.type === 'motorbike') spawnPos.y -= 0.12;
             if (weapon.pellets) {
@@ -3500,6 +3876,16 @@
             applyWeaponAimPose();
         }
 
+        let equipAnimationStart = -1e9;
+        function equipWeaponSlot(slot) {
+            if (isReloading || !inventory[slot] || slot === activeSlot) return;
+            activeSlot = slot;
+            spawnViewModelMesh(inventory[slot]);
+            if (currentWeaponMesh) currentWeaponMesh.position.y -= 0.34;
+            equipAnimationStart = performance.now();
+            updateHUD();
+        }
+
         let killStreak = 0, lastKillCount = 0;
         function updateHUD() {
             if (kills > lastKillCount) {
@@ -3516,7 +3902,7 @@
             hpFill.style.background = playerHealth < 30 ? '#e0402a' : '#b5543f';
             const w = inventory[activeSlot];
             if (w) {
-                ammoEl.innerText = `AMMO: ${w.ammo} / ${w.reserve}`;
+                ammoEl.innerText = w.melee ? 'MELEE WEAPON · INFINITE USE' : `AMMO: ${w.ammo} / ${w.reserve}`;
                 if (w.spinUpMs !== undefined) {
                     const hot = performance.now() < (w.overheatUntil || 0);
                     ammoEl.innerText += hot ? '   OVERHEATED' : `   HEAT ${Math.round(w.heat)}%`;
@@ -3534,6 +3920,8 @@
 
             killCountEl.innerText = kills;
             deathCountEl.innerText = deaths;
+            const lb = document.getElementById('tab-leaderboard');
+            if (lb && lb.style.display === 'block') renderLeaderboard();
         }
 
         function reloadWeapon() {
@@ -3543,7 +3931,8 @@
 
             isReloading = true;
             playSound('reload');
-
+            const reloadTimes = { rifle: 1120, pistol: 820, shotgun: 720, sniper: 1320, chaingun: 1580, revolver: 1180, smg: 920 };
+            reloadDurationMs = reloadTimes[w.type] || 1000;
             reloadStartedAt = performance.now();
 
             setTimeout(() => {
@@ -3558,24 +3947,28 @@
                 }
                 isReloading = false;
                 updateHUD();
-            }, 1000);
+            }, reloadDurationMs);
         }
 
-        const RELOAD_MS = 1000;
+        let reloadDurationMs = 1000;
         let reloadStartedAt = 0;
         function updateReloadPose() {
             const gun = currentWeaponMesh;
             if (!gun) return;
             const seg = (a, b, t) => Math.min(1, Math.max(0, (t - a) / (b - a)));
-            const t = isReloading ? Math.min(1, (performance.now() - reloadStartedAt) / RELOAD_MS) : 0;
-            const tilt = isReloading ? -0.45 * seg(0, 0.2, t) * (1 - seg(0.8, 1, t)) : 0;
-            const magDrop = isReloading ? seg(0.2, 0.4, t) - seg(0.6, 0.8, t) : 0;
-            const cycle = isReloading ? seg(0.82, 0.88, t) - seg(0.92, 1, t) : 0;
+            const t = isReloading ? Math.min(1, (performance.now() - reloadStartedAt) / reloadDurationMs) : 0;
+            const weaponType = inventory[activeSlot] && inventory[activeSlot].type;
+            const isShotgun = weaponType === 'shotgun';
+            const isRevolver = weaponType === 'revolver';
+            const tiltAmount = isShotgun ? -0.62 : isRevolver ? -0.30 : -0.45;
+            const tilt = isReloading ? tiltAmount * seg(0, 0.18, t) * (1 - seg(0.82, 1, t)) : 0;
+            const magDrop = isReloading && !isShotgun && !isRevolver ? seg(0.18, 0.34, t) - seg(0.58, 0.72, t) : 0;
+            const cycle = isReloading ? seg(isShotgun ? 0.72 : 0.82, isShotgun ? 0.84 : 0.88, t) - seg(0.92, 1, t) : 0;
             gun.rotation.x = tilt;
             for (const m of gun.children) {
                 const tag = m.userData.tag;
-                if (tag === 'mag') m.position.y = m.userData.baseY - 0.9 * magDrop;
-                else if (tag === 'bolt') m.position.z = m.userData.baseZ + 0.12 * cycle;
+                if (tag === 'mag') m.position.y = m.userData.baseY - (isShotgun || isRevolver ? 0 : 0.9) * magDrop;
+                else if (tag === 'bolt') m.position.z = m.userData.baseZ + (isShotgun ? 0.07 : 0.12) * cycle;
             }
         }
 
@@ -3646,15 +4039,15 @@
         function wipeoutStartWave() {
             wipeout.wave++;
             wipeout.phase = 'fight';
-            wipeout.queue = Math.min(24, 3 + wipeout.wave * 2);
+            wipeout.queue = Math.max(1, Math.round(Math.min(24, 3 + wipeout.wave * 2) * (ACTIVE_MAP === 'og' ? 1.5 : ACTIVE_MAP === 'mini' ? 0.6 : 1)));
             wipeout.lastSpawn = 0;
             wipeout.bossSpawned = false;
             if (wipeout.wave % 5 === 0) {
                 const sp = wipeoutSpawnSpot();
                 spawnBot(true, sp.x, sp.z, sp.y);
                 const boss = bots[bots.length - 1];
-                boss.isBoss = true; boss.name = 'Wipeout Boss'; boss.health = 900 + wipeout.wave * 80;
-                boss.mesh.scale.setScalar(2.15);
+                boss.isBoss = true; boss.name = 'Wipeout Boss'; boss.health = wipeout.wave === 20 ? 4000 : 900 + wipeout.wave * 80;
+                applyBossLook(boss, wipeout.wave === 20);
                 boss.parts.forEach(part => { part.material.emissive = new THREE.Color(0x5a1200); part.material.emissiveIntensity = 0.65; });
                 wipeout.bossSpawned = true;
                 showAnnouncement('BOSS WAVE ' + wipeout.wave + ' — TAKE IT DOWN!');
@@ -3691,6 +4084,12 @@
             }
             const bossAlive = bots.some(b => b.isBoss && b.health > 0);
             wipeoutEl.innerText = (wipeout.wave % 5 === 0 ? 'BOSS WAVE ' : 'WAVE ') + wipeout.wave + ' · ' + (alive + wipeout.queue) + ' LEFT' + (bossAlive ? ' · BOSS ACTIVE' : '');
+            if (wipeout.queue === 0 && alive === 0 && wipeout.wave >= 20) {
+                wipeout.phase = 'victory'; wipeout.nextAt = Infinity;
+                showAnnouncement('VICTORY - WAVE 20 CLEARED');
+                setTimeout(() => location.reload(), 8000);
+                return;
+            }
             if (wipeout.queue === 0 && alive === 0) {
                 wipeout.phase = 'break'; wipeout.nextAt = now + 10000;
                 playerHealth = 100; grenadeCount = 3; flashbangCount = 3; smokeCount = 3;
@@ -3814,6 +4213,23 @@
             waitingForPlayers = false;
             document.getElementById('waiting-screen').style.display = 'none';
         });
+        socket.on('wipeRespawn', () => {
+            playerHealth = 100;
+            isDead = false;
+            deathScreen.style.display = 'none';
+            const sp = randomOpenSpot();
+            camera.position.set(sp.x, camera.position.y, sp.z);
+            updateHUD();
+            showAnnouncement('BACK IN - NEXT WAVE');
+        });
+        socket.on('wipeDefeat', () => {
+            showAnnouncement('DEFEATED - ALL PLAYERS DOWN');
+            setTimeout(() => location.reload(), 6000);
+        });
+        socket.on('wipeVictory', () => {
+            showAnnouncement('VICTORY - WAVE 20 CLEARED');
+            setTimeout(() => location.reload(), 8000);
+        });
         socket.on('wipeRole', d => {
             coopHost = !!d.host;
             if (coopHost) socket.emit('wipeSpots', coopSpawnSpots());
@@ -3826,7 +4242,7 @@
             if (!bot) return;
             bot.coop = true;
             bot.netId = d.id;
-            bot.isBoss = !!d.boss;
+            if (d.boss) applyBossLook(bot, d.wave === 20); else bot.isBoss = false;
             bot.health = d.hp;
             coopBots.set(d.id, bot);
             coopSentHp.set(d.id, d.hp);
@@ -3868,7 +4284,7 @@
             }
         }, 100);
         socket.on('requestPickupSpots', () => socket.emit('pickupSpots', flattenPickups(randomPickupSpots())));
-        socket.on('pickupState', (arr) => buildPickups(groupPickups(arr)));
+        socket.on('pickupState', (arr) => buildPickups(ACTIVE_MAP === 'slaughterhouse' ? randomPickupSpots() : groupPickups(arr)));
         socket.on('pickupTaken', (d) => {
             const it = findPickup(d.kind, d.id);
             if (it) setPickupActive(it, false);
@@ -4126,7 +4542,7 @@
                 `<kbd>Mouse</kbd> - Look | <kbd>Left Click</kbd> - Fire | <kbd>Right Click</kbd> - Scope<br>` +
                 `${k('reload')} - Reload | ${k('grenade')} - Throw projectile | ${k('flash')} - Change projectile | ${k('scoreboard')} - Leaderboard | ${k('pause')} - Pause<br>` +
                 `${k('slot1')}-${k('slot7')} - Weapons | ${k('cycle')} - Next weapon<br>` +
-                `Shotgun, sniper, chaingun, revolver and SMG spawn on the floor. Health kits restore HP.`;
+                (ACTIVE_MAP === 'slaughterhouse' ? `Slaughterhouse loot: Shotgun, Cleaver, Chainsaw, Crowbar and SMG. Health kits restore HP.` : `Shotgun, sniper, chaingun, revolver and SMG spawn on the floor. Health kits restore HP.`);
         }
 
         const keybindPanel = document.getElementById('keybind-panel');
@@ -4217,18 +4633,14 @@
             else if (e.code === KEYS.left) moveLeft = true;
             else if (e.code === KEYS.right) moveRight = true;
             else if (e.code === KEYS.prone) { if (!ride) { if (SETTINGS.toggleProne) { if (!e.repeat) { prone = !prone; crouching = false; } } else { prone = true; crouching = false; } } }
-            else if (e.code === KEYS.melee) { if (!e.repeat) doMelee(); }
+            else if (e.code === KEYS.melee) { if (!e.repeat) { if(ride&&ride.kind)dinoAttack(ride); else doMelee(); } }
             else if (e.code === KEYS.sprint) { if (SETTINGS.toggleSprint) { if (!e.repeat) isSprinting = !isSprinting; } else isSprinting = true; }
             else if (e.code === KEYS.reload) { reloadWeapon(); }
             else if (e.code === KEYS.grenade) { throwProjectile(); }
             else if (e.code === KEYS.flash) { cycleProjectile(); }
             else if (SLOT_ACTIONS.some(a => KEYS[a] === e.code)) {
                 const idx = SLOT_ACTIONS.findIndex(a => KEYS[a] === e.code);
-                if (!isReloading && inventory[idx]) {
-                    activeSlot = idx;
-                    spawnViewModelMesh(inventory[idx]);
-                                updateHUD();
-                }
+                if (!isReloading && inventory[idx]) equipWeaponSlot(idx);
             }
             else if (e.code === KEYS.cycle) {
                 if (!isReloading) {
@@ -4237,9 +4649,7 @@
                         const c = (activeSlot + step) % NUM_SLOTS;
                         if (inventory[c]) { next = c; break; }
                     }
-                    activeSlot = next;
-                    spawnViewModelMesh(inventory[activeSlot]);
-                                updateHUD();
+                    equipWeaponSlot(next);
                 }
             }
             else if (e.code === KEYS.crouch) { if (SETTINGS.toggleCrouch) { if (!e.repeat) crouching = !crouching; } else crouching = true; if (!e.repeat) tryStartSlide(); }
@@ -4277,6 +4687,7 @@
             Object.values(remotePlayers).forEach(rp => {
                 rows.push({ name: rp.name, color: rp.appearance ? rp.appearance.color : 0x00ffcc, kills: rp.kills || 0, deaths: rp.deaths || 0 });
             });
+            if (!online) bots.forEach(bot => rows.push({ name: bot.name, color: 0xe0a66a, kills: bot.kills || 0, deaths: bot.deaths || 0 }));
             rows.sort((a, b) => (b.kills - a.kills) || (a.deaths - b.deaths));
             const head = document.createElement('div');
             head.className = 'lb-row';
@@ -4300,16 +4711,16 @@
         document.addEventListener('mousedown', (e) => {
             if (!gameStarted || isDead || matchOver || isReloading || rideTransition || document.pointerLockElement !== document.body) return;
             const weapon = inventory[activeSlot];
-            if (!weapon) return;
-
             if (e.button === 0) {
                 if (ride && ride.kind) { dinoAttack(ride); fireHeld = false; return; }
                 if (ride && ride.type === 'tank') { fireTankShell(); return; }
                 if (ride && ride.type !== 'motorbike') { fireHeld = false; return; }
+                if (!weapon) return;
                 if (weapon.spinUpMs !== undefined) { fireHeld = true; return; }
                 if (weapon.auto) { fireHeld = true; fireWeapon(weapon); return; }
                 fireWeapon(weapon);
             } else if (e.button === 2) {
+                if (!weapon || weapon.melee) return;
                 isScoped = !isScoped;
                 camera.fov = isScoped ? (weapon.name === 'Sniper' ? 15 : 35) : SETTINGS.fov;
                 camera.updateProjectionMatrix();
@@ -4324,19 +4735,32 @@
             if (e.button === 0) fireHeld = false;
         });
 
-        function damagePlayer(amount = 10, attackerId = null, weapon = 'Unknown') {
+        function damagePlayer(amount = 10, attackerId = null, weapon = 'Unknown', attackerBot = null) {
             if (isDead) return;
             playerHealth = Math.max(0, playerHealth - amount);
             updateHUD();
-            damageFlash.style.background = 'rgba(255, 0, 50, 0.35)';
+            damageFlash.style.background = 'rgba(255, 0, 50, 0.28)';
             setTimeout(() => damageFlash.style.background = 'rgba(255, 0, 50, 0)', 100);
+            const damageDirection = document.getElementById('damage-direction');
+            let source = attackerBot && attackerBot.mesh ? attackerBot.mesh.position : (attackerId && remotePlayers[attackerId] ? remotePlayers[attackerId].mesh.position : null);
+            if (source && damageDirection) {
+                const worldAngle = Math.atan2(source.x - camera.position.x, source.z - camera.position.z);
+                const relativeAngle = worldAngle - camera.rotation.y;
+                damageDirection.style.transform = `translate(-50%, -50%) rotate(${relativeAngle}rad)`;
+                damageDirection.style.opacity = '1';
+                clearTimeout(damageDirection._hideTimer);
+                damageDirection._hideTimer = setTimeout(() => damageDirection.style.opacity = '0', 420);
+            }
             if (playerHealth <= 0) {
-                isDead = true; deaths++; killStreak = 0; updateHUD();
+                isDead = true; deaths++; killStreak = 0;
+                if (attackerBot) attackerBot.kills = (attackerBot.kills || 0) + 1;
+                updateHUD();
+                dropActiveWeapon(camera.position);
                 if (ride) dismountRide(true);
                 netEmit('playerDied', { killerId: attackerId, weapon: weapon });
                 document.exitPointerLock();
                 deathScreen.style.display = 'flex';
-                setTimeout(() => {
+                if (!coopOn) setTimeout(() => {
                     playerHealth = 100;
                     grenadeCount = 3; flashbangCount = 3; smokeCount = 3;
                     for (let i = 2; i < NUM_SLOTS; i++) inventory[i] = null; inventory[6] = makeWeapon('smg'); fireHeld = false;
@@ -4418,20 +4842,34 @@
             fpsFrames++;
             const nowMs = performance.now();
             if (nowMs - fpsSince >= 500) {
-                if (SETTINGS.showFps) fpsEl.innerText = Math.round(fpsFrames * 1000 / (nowMs - fpsSince)) + ' FPS';
+                const measuredFps = fpsFrames * 1000 / (nowMs - fpsSince);
+                if (SETTINGS.showFps) fpsEl.innerText = Math.round(measuredFps) + ' FPS';
                 fpsFrames = 0; fpsSince = nowMs;
+                if (LOW_END && gameStarted && !isDead && !matchOver) {
+                    animate._scaleCheck = (animate._scaleCheck || 0) + 500;
+                    if (animate._scaleCheck >= 2000) {
+                        animate._scaleCheck = 0;
+                        const nextScale = measuredFps < 42 ? Math.max(0.75, renderScale - 0.1) : measuredFps > 58 ? Math.min(1.0, renderScale + 0.05) : renderScale;
+                        if (Math.abs(nextScale - renderScale) > 0.001) {
+                            renderScale = nextScale; renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, renderScale)); renderer.setSize(window.innerWidth, window.innerHeight);
+                        }
+                    }
+                }
             }
             const touchLive = SETTINGS.mobile && gameStarted && !paused && !waitingForPlayers &&
                               document.getElementById('pause-menu').style.display !== 'flex';
             if (document.body.classList.contains('touch-live') !== touchLive) document.body.classList.toggle('touch-live', touchLive);
             if (waitingForPlayers) { moveForward = moveBackward = moveLeft = moveRight = false; fireHeld = false; }
             updateVehicleCrash();
-            updateDinoProjectiles(frameScale);
             updateMatchTimer();
-            const frameDt=Math.min(.05,Math.max(.001,(frameNow-(animate._weatherAt||frameNow))/1000)); updateWeather(frameDt); animate._weatherAt=frameNow;
-            ragdolls.forEach(r=>{if(!r.group.parent)return;r.vy-=.012*frameScale;r.group.position.y+=r.vy*frameScale;if(r.group.position.y<.12){r.group.position.y=.12;r.vy=Math.max(0,-r.vy*.18);r.group.rotation.z+=(Math.PI/2-r.group.rotation.z)*.12*frameScale;}r.group.rotation.x+=r.spin*frameScale;r.life-=frameDt;});
+            const frameDt=Math.min(.05,Math.max(.001,(frameNow-(animate._weatherAt||frameNow))/1000)); if (gameStarted && !isDead && !matchOver) updateWeather(frameDt); animate._weatherAt=frameNow;
+            ragdolls.forEach(r=>{if(!r.group.parent)return;r.vy-=.012*frameScale;r.group.position.y+=r.vy*frameScale;if(r.group.position.y<.4){r.group.position.y=.4;r.vy=Math.max(0,-r.vy*.18);r.group.rotation.z+=(Math.PI/2-r.group.rotation.z)*.12*frameScale;}r.group.rotation.x+=r.spin*frameScale;r.life-=frameDt;});
             chatBox.style.display = (gameStarted || chatOpen) ? 'block' : 'none';
-            if (!gameStarted || isDead || matchOver) { renderer.render(scene, camera); return; }
+            if (!gameStarted || isDead || matchOver) {
+                if (!animate._staticFrameDrawn) { renderer.render(scene, camera); animate._staticFrameDrawn = true; }
+                return;
+            }
+            animate._staticFrameDrawn = false;
 
             const sentAt = performance.now();
             if (sentAt - lastMoveSentAt >= 50) {
@@ -4472,11 +4910,20 @@
                 currentWeaponMesh.rotation.z = Math.sin(performance.now() / 1000 * 7) * 0.012 * moveAmt * SETTINGS.swayScale;
             }
 
+            if (currentWeaponMesh && performance.now() - equipAnimationStart < 190) {
+                const equipT = Math.max(0, Math.min(1, (performance.now() - equipAnimationStart) / 190));
+                currentWeaponMesh.position.y = -0.34 * (1 - (equipT * equipT * (3 - 2 * equipT)));
+                if (equipT >= 1) { applyWeaponAimPose(); equipAnimationStart = -1e9; }
+            }
             {
                 const swingT = performance.now() - meleeSwingStart;
-                if (currentWeaponMesh && swingT < 300) {
-                    const k = Math.sin(swingT / 300 * Math.PI);
-                    currentWeaponMesh.rotation.x = -0.9 * k;
+                if (currentWeaponMesh && swingT < 360) {
+                    const t = swingT / 360;
+                    const k = Math.sin(t * Math.PI);
+                    const side = meleeSwingStyle === 0 ? -1 : meleeSwingStyle === 1 ? 1 : 0;
+                    currentWeaponMesh.rotation.x = -1.02 * k;
+                    currentWeaponMesh.rotation.y = side * 0.38 * k;
+                    currentWeaponMesh.rotation.z = -side * 0.16 * k;
                 }
             }
 
@@ -4492,13 +4939,30 @@
                 b.distanceTraveled += b.direction.length();
 
                 let hitDetected = false;
-                for(let di=destructibles.length-1;di>=0;di--){const d=destructibles[di];if(!d.mesh.visible)continue;if(seg(d.mesh.position)<d.radius){hitDetected=true;d.health-=b.damage;if(d.health<=0){if(d.explosive){const exPos=d.mesh.position.clone();for(const bot of bots){if(bot.health>0&&bot.mesh.position.distanceTo(exPos)<7){bot.health-=75;if(bot.health<=0){despawnCharacter(bot.mesh,bot.meshCore);onObjectiveEvent('botKill',{weapon:'Explosive barrel'});}}}const boom=new THREE.Mesh(new THREE.SphereGeometry(2.4,12,10),new THREE.MeshBasicMaterial({color:0xff8a32,transparent:true,opacity:.45}));boom.position.copy(exPos);scene.add(boom);setTimeout(()=>scene.remove(boom),180);}scene.remove(d.mesh);const oi=obstacles.findIndex(o=>o.mesh===d.mesh);if(oi>=0)obstacles.splice(oi,1);destructibles.splice(di,1);}else{d.mesh.scale.multiplyScalar(.82);d.mesh.material.transparent=true;d.mesh.material.opacity=Math.max(.18,d.health/55);}break;}}
+                for(let di=destructibles.length-1;di>=0;di--){const d=destructibles[di];if(!d.mesh.visible)continue;if(seg(d.mesh.position)<d.radius){hitDetected=true;createBulletImpact(b.mesh.position, d.materialType || 'metal');d.health-=b.damage;if(d.health<=0){if(d.explosive){const exPos=d.mesh.position.clone();for(const bot of bots){if(bot.health>0&&bot.mesh.position.distanceTo(exPos)<7){bot.health-=75;if(bot.health<=0){despawnCharacter(bot.mesh,bot.meshCore);onObjectiveEvent('botKill',{weapon:'Explosive barrel'});}}}const boom=new THREE.Mesh(new THREE.SphereGeometry(2.4,12,10),new THREE.MeshBasicMaterial({color:0xff8a32,transparent:true,opacity:.45}));boom.position.copy(exPos);scene.add(boom);setTimeout(()=>scene.remove(boom),180);}scene.remove(d.mesh);const oi=obstacles.findIndex(o=>o.mesh===d.mesh);if(oi>=0)obstacles.splice(oi,1);destructibles.splice(di,1);}else{d.mesh.scale.multiplyScalar(.82);d.mesh.material.transparent=true;d.mesh.material.opacity=Math.max(.18,d.health/55);}break;}}
                 if(!hitDetected){for(const v of vehicles){if(v.health>0&&seg(v.group.position.clone().add(new THREE.Vector3(0, 1.1, 0)))<(v.type==='tank'?2.6:2.0)){hitDetected=true;damageVehicle(v,b.damage*.7);if(v.health<=0){v.destroyedByMe=performance.now();v.riderAtDestroy=v.riderId;}break;}}}
+                if (!hitDetected) {
+                    const materialize = (o) => {
+                        const label = ((o.materialType || '') + ' ' + (o.name || '')).toLowerCase();
+                        return /metal|steel|iron/.test(label) ? 'metal' : /wood|crate|plank/.test(label) ? 'wood' : 'concrete';
+                    };
+                    for (const o of obstacles) {
+                        if (!o.box || o.isBot || o.isPlayer || o.isVehicle || (o.mesh && destructibles.some(d => d.mesh === o.mesh))) continue;
+                        const box = o.box;
+                        let blocked = false;
+                        for (let si = 1; si <= 6; si++) {
+                            const q = from.clone().lerp(b.mesh.position, si / 6);
+                            if (q.x >= box.min.x && q.x <= box.max.x && q.y >= box.min.y && q.y <= box.max.y && q.z >= box.min.z && q.z <= box.max.z) { blocked = true; break; }
+                        }
+                        if (blocked) { hitDetected = true; createBulletImpact(b.mesh.position, materialize(o)); break; }
+                    }
+                }
                 bots.forEach(bot => {
                     const headPos = new THREE.Vector3(bot.mesh.position.x, bot.mesh.position.y + 1.55, bot.mesh.position.z);
                     const headHit = bot.health > 0 && seg(headPos) < 0.45;
-                    if (!hitDetected && bot.health > 0 && (headHit || seg(new THREE.Vector3(bot.mesh.position.x, bot.mesh.position.y + 1.0, bot.mesh.position.z)) < 1.0)) {
+                    if (!hitDetected && bot.health > 0 && (headHit || seg(new THREE.Vector3(bot.mesh.position.x, bot.mesh.position.y + 1.0, bot.mesh.position.z)) < 1.12)) {
                         hitDetected = true;
+                        createBulletImpact(b.mesh.position, 'blood');
                         bot.health -= headHit ? Math.round(b.damage * HEADSHOT_MULT) : b.damage;
                         playSound('hit');
                         showHitMarker(false);
@@ -4508,9 +4972,10 @@
                             addKillfeedEntry(localPlayerName, bot.name, b.weaponName);
                             showHitMarker(true);
                             onObjectiveEvent('botKill', { weapon: b.weaponName });
-                            despawnCharacter(bot.mesh, bot.meshCore);
+                            bot.deaths = (bot.deaths || 0) + 1;
+                    despawnCharacter(bot.mesh, bot.meshCore);
                             kills++; updateHUD();
-                            if (!wipeoutMode) setTimeout(() => { const sp = randomOpenSpot(); spawnBot(bot.isShooter, sp.x, sp.z, sp.y); }, 4000);
+                            if (!wipeoutMode) setTimeout(() => { const sp = randomOpenSpot(); spawnBot(bot.isShooter, sp.x, sp.z, sp.y, bot); }, 4000);
                         }
                     }
                 });
@@ -4524,9 +4989,10 @@
                     const headY = rp.mesh.position.y + 1.62;
                     const torsoY = rp.mesh.position.y + 1.08;
                     const headHit = seg(new THREE.Vector3(rp.mesh.position.x, headY, rp.mesh.position.z)) < 0.3;
-                    const torsoHit = seg(new THREE.Vector3(rp.mesh.position.x, torsoY, rp.mesh.position.z)) < 0.4;
+                    const torsoHit = seg(new THREE.Vector3(rp.mesh.position.x, torsoY, rp.mesh.position.z)) < 0.48;
                     if (headHit || torsoHit) {
                         hitDetected = true;
+                        createBulletImpact(b.mesh.position, 'blood');
                         netEmit('hitPlayer', { targetId: id, damage: headHit ? Math.round(b.damage * HEADSHOT_MULT) : b.damage, weapon: b.weaponName });
                         playSound('hit');
                         showHitMarker(false);
@@ -4679,8 +5145,11 @@
             camera.updateProjectionMatrix();
             rideCamera.aspect = window.innerWidth / window.innerHeight;
             rideCamera.updateProjectionMatrix();
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, renderScale));
             renderer.setSize(window.innerWidth, window.innerHeight);
+            animate._staticFrameDrawn = false;
         });
     </script>
+<!-- GUNSHOTV57: low-end performance optimisation; Slaughterhouse and gameplay retained -->
 </body>
 </html>
