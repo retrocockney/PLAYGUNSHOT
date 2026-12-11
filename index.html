@@ -4687,7 +4687,6 @@
             Object.values(remotePlayers).forEach(rp => {
                 rows.push({ name: rp.name, color: rp.appearance ? rp.appearance.color : 0x00ffcc, kills: rp.kills || 0, deaths: rp.deaths || 0 });
             });
-            if (!online) bots.forEach(bot => rows.push({ name: bot.name, color: 0xe0a66a, kills: bot.kills || 0, deaths: bot.deaths || 0 }));
             rows.sort((a, b) => (b.kills - a.kills) || (a.deaths - b.deaths));
             const head = document.createElement('div');
             head.className = 'lb-row';
