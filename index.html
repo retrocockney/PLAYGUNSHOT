@@ -288,6 +288,8 @@
         <div class="st-row"><span>Volume</span><span><input type="range" id="st-vol" min="0" max="100" step="5"> <span id="st-vol-v"></span></span></div>
         <label class="st-row"><span>Invert mouse Y</span><input type="checkbox" id="st-invert"></label>
         <label class="st-row"><span>Toggle sprint (press once)</span><input type="checkbox" id="st-tsprint"></label>
+        <div class="st-row"><span id="st-account-text">Playing as guest</span></div>
+        <button class="play-btn" id="st-logout" style="background:#b22222; color:#fff; display:none;">LOG OUT</button>
         <label class="st-row"><span>Toggle crouch (press once)</span><input type="checkbox" id="st-tcrouch"></label>
         <label class="st-row"><span>Toggle prone (press once)</span><input type="checkbox" id="st-tprone"></label>
         <div class="st-row"><span>Weapon sway</span><span><input type="range" id="st-sway" min="0" max="200" step="10"> <span id="st-sway-v"></span></span></div>
@@ -369,14 +371,45 @@
         <h2>ELIMINATED</h2>
         <p style="color: #aaa; letter-spacing: 1px;">REINITIALIZING COMBAT UNIT...</p>
     </div>
+    <div id="access-gate" style="position:fixed;inset:0;z-index:100002;background:rgba(5,7,10,0.97);display:none;align-items:center;justify-content:center;">
+        <div style="width:300px;text-align:center;font:12px monospace;color:#d2cbb4;">
+            <h1 style="letter-spacing:4px;margin-bottom:14px;">GUNSHOT</h1>
+            <div id="gate-choice">
+                <p style="color:#888;margin-bottom:12px;">How do you want to play?</p>
+                <button class="play-btn" id="gate-guest" style="background:#333;color:#fff;margin-bottom:8px;">GUEST</button>
+                <button class="play-btn" id="gate-account" style="background:#d2cbb4;color:#06121a;">ACCOUNT</button>
+                <p style="color:#666;font-size:10px;margin-top:10px;">Guest stats stay on this browser. An account follows you to any device.</p>
+            </div>
+            <div id="gate-form" style="display:none;text-align:left;">
+                <input id="acc-user" maxlength="16" placeholder="username" autocomplete="username" style="width:100%;box-sizing:border-box;background:#111;color:#d2cbb4;border:1px solid #444;padding:6px;margin-bottom:6px;font:12px monospace;">
+                <input id="acc-pass" type="password" maxlength="100" placeholder="password" autocomplete="current-password" style="width:100%;box-sizing:border-box;background:#111;color:#d2cbb4;border:1px solid #444;padding:6px;margin-bottom:6px;font:12px monospace;">
+                <div style="display:flex;gap:6px;">
+                    <button id="acc-login" style="flex:1;background:#222;color:#d2cbb4;border:1px solid #555;padding:6px;font:11px monospace;cursor:pointer;letter-spacing:1px;">LOGIN</button>
+                    <button id="acc-register" style="flex:1;background:#222;color:#d2cbb4;border:1px solid #555;padding:6px;font:11px monospace;cursor:pointer;letter-spacing:1px;">REGISTER</button>
+                </div>
+                <div id="acc-status" style="color:#ff8866;font-size:11px;margin-top:6px;min-height:14px;"></div>
+                <button id="gate-back" style="flex:1;background:#222;color:#d2cbb4;border:1px solid #555;padding:6px;font:11px monospace;cursor:pointer;letter-spacing:1px;;width:100%;margin-top:8px;">BACK</button>
+            </div>
+        </div>
+    </div>
     <div id="blocker">
         <div id="instructions">
-            <h1>GUNSHOT</h1>
+            <h1>GUNSHOT <span id="build-version" style="color:#d2cbb4;font-size:0.6em;vertical-align:middle;letter-spacing:1px;"><span style="font-size:1.8em;line-height:1;">V</span>72</span></h1>
             <p style="color: #888; margin-bottom: 15px; font-size: 12px;">ONLINE MULTIPLAYER ARENA</p>
             
             <div class="input-group">
                 <label>OPERATOR CALLSIGN</label>
                 <input type="text" id="player-name" value="Operative">
+            </div>
+
+
+            <div id="profile-panel" style="background:rgba(0,0,0,0.45);border:1px solid rgba(210,203,180,.3);border-radius:6px;padding:10px 12px;margin-bottom:10px;text-align:left;font:12px monospace;color:#d2cbb4;">
+                <div style="letter-spacing:2px;color:#888;font-size:10px;margin-bottom:6px;">PROFILE</div>
+                <div id="profile-name" style="font-size:14px;margin-bottom:4px;">--</div>
+                <div id="profile-sub" style="display:none;color:#ff5555;font-size:11px;letter-spacing:2px;margin-bottom:4px;"></div>
+                <div id="profile-kd" style="font-size:20px;font-weight:bold;">KD --</div>
+                <div id="profile-stats" style="color:#aaa;margin-top:4px;">KILLS -- &nbsp; DEATHS -- &nbsp; MATCHES --</div>
+                <div style="color:#666;font-size:10px;margin-top:6px;">Career stats are counted from online matches.</div>
             </div>
 
             <button class="play-btn" id="open-customize" style="background:#333; color:#fff; margin-bottom: 8px;">CUSTOMIZE CHARACTER</button>
@@ -452,7 +485,7 @@
         }
         // Send your callsign and color each time we connect to the server
         socket.on('connect', () => {
-            netEmit('setIdentity', { name: localPlayerName, color: appearance.color, visor: appearance.visor, helmet: appearance.helmet, armor: appearance.armor, emblem: appearance.emblem || null, map: ACTIVE_MAP });
+            netEmit('setIdentity', { profileId: getProfileId(), name: localPlayerName, color: appearance.color, visor: appearance.visor, helmet: appearance.helmet, armor: appearance.armor, emblem: appearance.emblem || null, map: ACTIVE_MAP });
         });
         // ---- MEMORY: your callsign is remembered in this browser (binds, settings and looks are too) ----
         const nameInput = document.getElementById('player-name');
@@ -463,6 +496,149 @@
         nameInput.addEventListener('input', () => {
             try { localStorage.setItem('liteshotName', nameInput.value); } catch (err) { /* ignore */ }
         });
+
+        // ---- PROFILE: a random id per browser, used by the server to keep career KD and looks ----
+        function getProfileId() {
+            try {
+                let id = localStorage.getItem('liteshotProfileId');
+                if (!id) {
+                    id = 'p' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+                    localStorage.setItem('liteshotProfileId', id);
+                }
+                return id;
+            } catch (err) { return null; }
+        }
+        // Front-menu profile panel. Stats are cached locally so the menu shows them before the server connects.
+        function renderProfilePanel() {
+            let st = null;
+            try { st = JSON.parse(localStorage.getItem('liteshotProfileStats') || 'null'); } catch (err) {}
+            const name = (document.getElementById('player-name') || {}).value || 'Operative';
+            document.getElementById('profile-name').textContent = name.toUpperCase();
+            // Callsign easter eggs: matched case-insensitively, ignoring spaces.
+            const SUBTITLES = {
+                'l': 'Kira',
+                'bigboss': 'Outer Heaven',
+                'masterchief': 'Spartan-117',
+                'sans': "You're gonna have a bad time"
+            };
+            const subKey = name.toLowerCase().replace(/\s+/g, '');
+            const sub = document.getElementById('profile-sub');
+            if (SUBTITLES[subKey]) {
+                sub.textContent = SUBTITLES[subKey];
+                sub.style.display = 'block';
+            } else {
+                sub.style.display = 'none';
+            }
+            if (!st) return;
+            document.getElementById('profile-kd').textContent = 'KD ' + Number(st.kd).toFixed(2);
+            document.getElementById('profile-stats').textContent =
+                'KILLS ' + st.kills + '   DEATHS ' + st.deaths + '   MATCHES ' + st.matches;
+        }
+        socket.on('profileStats', (st) => {
+            try { localStorage.setItem('liteshotProfileStats', JSON.stringify(st)); } catch (err) {}
+            renderProfilePanel();
+        });
+        document.getElementById('player-name').addEventListener('input', renderProfilePanel);
+        renderProfilePanel();
+
+        // ---- ACCESS GATE + ACCOUNTS ----
+        // First visit: choose GUEST or ACCOUNT. The choice is remembered in localStorage.
+        // Logging out clears the account and shows the gate again.
+        const accStatus = (msg) => { document.getElementById('acc-status').textContent = msg || ''; };
+        // The socket is created with autoConnect off, so account actions must connect it first.
+        function withConnection(fn) {
+            if (socket.connected) return fn();
+            socket.once('connect', fn);
+            socket.connect();
+        }
+        // Every time the game connects, restore the saved account so stats go to the right profile.
+        socket.on('connect', () => {
+            const t = localStorage.getItem('liteshotToken');
+            if (t) socket.emit('resume', { token: t }, (res) => { if (res && res.ok) loggedIn(res.username); });
+        });
+        function showGate(showForm) {
+            document.getElementById('access-gate').style.display = 'flex';
+            document.getElementById('gate-choice').style.display = showForm ? 'none' : 'block';
+            document.getElementById('gate-form').style.display = showForm ? 'block' : 'none';
+            accStatus('');
+        }
+        function hideGate() {
+            document.getElementById('access-gate').style.display = 'none';
+        }
+        function refreshAccountUI(username) {
+            const txt = document.getElementById('st-account-text');
+            const logout = document.getElementById('st-logout');
+            if (username) {
+                txt.textContent = 'Logged in as ' + username.toUpperCase();
+                logout.style.display = 'block';
+            } else {
+                txt.textContent = 'Playing as guest';
+                logout.style.display = 'none';
+            }
+        }
+        function loggedIn(username) {
+            localStorage.setItem('liteshotAccess', 'account');
+            refreshAccountUI(username);
+            const nameInput = document.getElementById('player-name');
+            nameInput.value = username;
+            nameInput.dispatchEvent(new Event('input'));
+            hideGate();
+        }
+        function onAuthResult(res) {
+            if (!res || !res.ok) { accStatus((res && res.error) || 'Could not log in.'); return; }
+            localStorage.setItem('liteshotToken', res.token);
+            loggedIn(res.username);
+            renderProfilePanel();
+        }
+        function accountCreds() {
+            return {
+                username: document.getElementById('acc-user').value.trim(),
+                password: document.getElementById('acc-pass').value
+            };
+        }
+        document.getElementById('gate-guest').addEventListener('click', () => {
+            localStorage.setItem('liteshotAccess', 'guest');
+            refreshAccountUI(null);
+            hideGate();
+        });
+        document.getElementById('gate-account').addEventListener('click', () => showGate(true));
+        document.getElementById('gate-back').addEventListener('click', () => showGate(false));
+        document.getElementById('acc-register').addEventListener('click', () => {
+            accStatus('');
+            withConnection(() => socket.emit('register', { ...accountCreds(), guestProfileId: getProfileId() }, (res) => { onAuthResult(res); socket.disconnect(); }));
+        });
+        document.getElementById('acc-login').addEventListener('click', () => {
+            accStatus('');
+            withConnection(() => socket.emit('login', accountCreds(), (res) => { onAuthResult(res); socket.disconnect(); }));
+        });
+        document.getElementById('st-logout').addEventListener('click', () => {
+            withConnection(() => socket.emit('logout', { token: localStorage.getItem('liteshotToken') }));
+            localStorage.removeItem('liteshotToken');
+            localStorage.setItem('liteshotAccess', 'guest');
+            refreshAccountUI(null);
+            settingsPanel.style.display = 'none';
+            showGate(false);
+        });
+
+        // Startup: a saved token logs you straight in. Otherwise the gate shows on first visit.
+        const savedToken = localStorage.getItem('liteshotToken');
+        const access = localStorage.getItem('liteshotAccess');
+        if (savedToken) {
+            withConnection(() => socket.emit('resume', { token: savedToken }, (res) => {
+                if (res && res.ok) {
+                    loggedIn(res.username);
+                } else {
+                    localStorage.removeItem('liteshotToken');
+                    localStorage.removeItem('liteshotAccess');
+                    showGate(false);
+                }
+                socket.disconnect();
+            }));
+        } else if (access === 'guest') {
+            refreshAccountUI(null);
+        } else {
+            showGate(false);
+        }
 
         const MAP_NAMES = { og: 'THE OG', mini: 'MINI MADNESS', scrap: 'SCRAPYARD', dino: 'DINO WORLD', forest: 'ABANDONED FOREST', slaughterhouse: 'SLAUGHTERHOUSE' };
 
@@ -768,7 +944,7 @@
         }
         function pushIdentity() {
             if (gameMode === 'online' && socket.connected) {
-                netEmit('setIdentity', { name: localPlayerName, color: appearance.color, visor: appearance.visor, helmet: appearance.helmet, armor: appearance.armor, emblem: appearance.emblem || null, map: ACTIVE_MAP });
+                netEmit('setIdentity', { profileId: getProfileId(), name: localPlayerName, color: appearance.color, visor: appearance.visor, helmet: appearance.helmet, armor: appearance.armor, emblem: appearance.emblem || null, map: ACTIVE_MAP });
             }
         }
         function refreshPreview() {
