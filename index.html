@@ -507,8 +507,11 @@
         function netEmit(event, data) {
             if (gameMode === 'online') socket.emit(event, data);
         }
+        // Until the account's saved skin has loaded, don't send the local skin (it would overwrite the account).
+        let lookReady = !localStorage.getItem('liteshotToken');
         // Send your callsign and color each time we connect to the server
         socket.on('connect', () => {
+            if (!lookReady) return;
             netEmit('setIdentity', { profileId: getProfileId(), name: localPlayerName, color: appearance.color, visor: appearance.visor, helmet: appearance.helmet, armor: appearance.armor, emblem: appearance.emblem || null, map: ACTIVE_MAP });
         });
         // ---- MEMORY: your callsign is remembered in this browser (binds, settings and looks are too) ----
@@ -562,6 +565,7 @@
         socket.on('profileStats', (st) => {
             try { localStorage.setItem('liteshotProfileStats', JSON.stringify(st)); } catch (err) {}
             renderProfilePanel();
+            applyAccountLook(st && st.appearance);
         });
         document.getElementById('player-name').addEventListener('input', renderProfilePanel);
         renderProfilePanel();
@@ -811,6 +815,8 @@
                     localStorage.removeItem('liteshotToken');
                     localStorage.removeItem('liteshotAccess');
                     showGate(false);
+                    lookReady = true;
+                    pushIdentity();
                 }
                 socket.disconnect();
             }));
@@ -936,6 +942,21 @@
             if (ARMORS.some(a => a[0] === saved.armor)) appearance.armor = saved.armor;
             if (typeof saved.emblem === 'string' && saved.emblem.startsWith('data:image/')) appearance.emblem = saved.emblem;
         } catch (err) { /* use defaults */ }
+        // Takes the skin saved on the account and makes it the current look. Missing or invalid fields are ignored.
+        function applyAccountLook(ap) {
+            if (ap) {
+                if (SUIT_COLORS.includes(ap.color)) appearance.color = ap.color;
+                if (VISOR_COLORS.includes(ap.visor)) appearance.visor = ap.visor;
+                if (HELMETS.some(h => h[0] === ap.helmet)) appearance.helmet = ap.helmet;
+                if (ARMORS.some(a => a[0] === ap.armor)) appearance.armor = ap.armor;
+                if (typeof ap.emblem === 'string' && ap.emblem.startsWith('data:image/')) appearance.emblem = ap.emblem;
+                saveAppearance();
+                if (typeof buildCustomOptions === 'function') buildCustomOptions();
+                if (typeof refreshPreview === 'function') refreshPreview();
+            }
+            lookReady = true;
+            pushIdentity();
+        }
         function hexColor(c) { return '#' + c.toString(16).padStart(6, '0'); }
         function appearanceFrom(info) {
             const color = Number.isFinite(info.color) ? info.color : 0x00ffcc;
@@ -1123,7 +1144,7 @@
             try { localStorage.setItem('liteshotChar', JSON.stringify(appearance)); } catch (err) {}
         }
         function pushIdentity() {
-            if (gameMode === 'online' && socket.connected) {
+            if (lookReady && gameMode === 'online' && socket.connected) {
                 netEmit('setIdentity', { profileId: getProfileId(), name: localPlayerName, color: appearance.color, visor: appearance.visor, helmet: appearance.helmet, armor: appearance.armor, emblem: appearance.emblem || null, map: ACTIVE_MAP });
             }
         }
