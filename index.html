@@ -371,6 +371,24 @@
         <h2>ELIMINATED</h2>
         <p style="color: #aaa; letter-spacing: 1px;">REINITIALIZING COMBAT UNIT...</p>
     </div>
+    <div id="friends-panel" style="position:fixed;inset:0;z-index:100001;background:rgba(5,7,10,0.94);display:none;align-items:center;justify-content:center;">
+        <div style="width:340px;max-height:90vh;overflow-y:auto;font:12px monospace;color:#d2cbb4;">
+            <h2 style="letter-spacing:4px;text-align:center;margin-bottom:12px;">FRIENDS</h2>
+            <div id="fr-locked" style="display:none;color:#888;text-align:center;margin-bottom:12px;">Log in to add friends. Choose ACCOUNT on the start screen.</div>
+            <div id="fr-body">
+                <div style="display:flex;gap:6px;margin-bottom:6px;">
+                    <input id="fr-user" maxlength="16" placeholder="username" style="width:100%;box-sizing:border-box;background:#111;color:#d2cbb4;border:1px solid #444;padding:6px;margin-bottom:6px;font:12px monospace;margin-bottom:0;">
+                    <button id="fr-add" style="flex:1;background:#222;color:#d2cbb4;border:1px solid #555;padding:6px;font:11px monospace;cursor:pointer;letter-spacing:1px;flex:0 0 auto;">ADD</button>
+                </div>
+                <div id="fr-status" style="color:#ff8866;font-size:11px;min-height:14px;margin-bottom:10px;"></div>
+                <div style="color:#888;font-size:10px;letter-spacing:2px;margin-bottom:4px;">REQUESTS</div>
+                <div id="fr-requests" style="margin-bottom:12px;"></div>
+                <div style="color:#888;font-size:10px;letter-spacing:2px;margin-bottom:4px;">FRIENDS</div>
+                <div id="fr-list" style="margin-bottom:12px;"></div>
+            </div>
+            <button id="fr-close" style="flex:1;background:#222;color:#d2cbb4;border:1px solid #555;padding:6px;font:11px monospace;cursor:pointer;letter-spacing:1px;width:100%;">CLOSE</button>
+        </div>
+    </div>
     <div id="access-gate" style="position:fixed;inset:0;z-index:100002;background:rgba(5,7,10,0.97);display:none;align-items:center;justify-content:center;">
         <div style="width:300px;text-align:center;font:12px monospace;color:#d2cbb4;">
             <h1 style="letter-spacing:4px;margin-bottom:14px;">GUNSHOT</h1>
@@ -394,7 +412,7 @@
     </div>
     <div id="blocker">
         <div id="instructions">
-            <h1>GUNSHOT <span id="build-version" style="color:#d2cbb4;font-size:0.6em;vertical-align:middle;letter-spacing:1px;"><span style="font-size:1.8em;line-height:1;">V</span>72</span></h1>
+            <h1>GUNSHOT</h1>
             <p style="color: #888; margin-bottom: 15px; font-size: 12px;">ONLINE MULTIPLAYER ARENA</p>
             
             <div class="input-group">
@@ -405,11 +423,16 @@
 
             <div id="profile-panel" style="background:rgba(0,0,0,0.45);border:1px solid rgba(210,203,180,.3);border-radius:6px;padding:10px 12px;margin-bottom:10px;text-align:left;font:12px monospace;color:#d2cbb4;">
                 <div style="letter-spacing:2px;color:#888;font-size:10px;margin-bottom:6px;">PROFILE</div>
+                <div id="profile-avatar" style="margin-bottom:6px;"></div>
                 <div id="profile-name" style="font-size:14px;margin-bottom:4px;">--</div>
                 <div id="profile-sub" style="display:none;color:#ff5555;font-size:11px;letter-spacing:2px;margin-bottom:4px;"></div>
                 <div id="profile-kd" style="font-size:20px;font-weight:bold;">KD --</div>
                 <div id="profile-stats" style="color:#aaa;margin-top:4px;">KILLS -- &nbsp; DEATHS -- &nbsp; MATCHES --</div>
                 <div style="color:#666;font-size:10px;margin-top:6px;">Career stats are counted from online matches.</div>
+                <div style="color:#888;font-size:10px;letter-spacing:2px;margin-top:8px;">PICTURE</div>
+                <input type="file" id="avatar-file" accept="image/png,image/jpeg,image/webp" style="display:none;">
+                <button id="avatar-upload" style="background:#222;color:#d2cbb4;border:1px solid #555;padding:6px 10px;font:11px monospace;cursor:pointer;margin-top:6px;letter-spacing:1px;">UPLOAD PICTURE</button>
+                <div id="avatar-note" style="color:#ff8866;font-size:10px;margin-top:4px;min-height:12px;"></div>
             </div>
 
             <button class="play-btn" id="open-customize" style="background:#333; color:#fff; margin-bottom: 8px;">CUSTOMIZE CHARACTER</button>
@@ -418,6 +441,7 @@
             <button class="play-btn" id="play-btn" style="background:#d2cbb4; color:#06121a; margin-top:8px;">PLAY</button>
             
             <button class="play-btn" id="open-controls" style="background:#333; color:#fff; margin-top:8px;">CONTROLS</button>
+            <button class="play-btn" id="open-friends" style="background:#333; color:#fff; margin-top:8px;">FRIENDS</button>
             <button class="play-btn" id="open-settings" style="background:#333; color:#fff; margin-top:8px;">SETTINGS</button>
         </div>
     </div>
@@ -529,6 +553,7 @@
             } else {
                 sub.style.display = 'none';
             }
+            document.getElementById('profile-avatar').innerHTML = avatarHTML((st && st.appearance && st.appearance.avatar) || 'dot', 44);
             if (!st) return;
             document.getElementById('profile-kd').textContent = 'KD ' + Number(st.kd).toFixed(2);
             document.getElementById('profile-stats').textContent =
@@ -556,6 +581,161 @@
             const t = localStorage.getItem('liteshotToken');
             if (t) socket.emit('resume', { token: t }, (res) => { if (res && res.ok) loggedIn(res.username); });
         });
+
+        // ---- PICTURES AND FRIENDS ----
+        // Picture for a player: their uploaded image, or a plain grey circle if they have none.
+        function avatarHTML(image, size) {
+            if (image && image.startsWith('data:image/')) {
+                return '<img src="' + image + '" alt="" style="width:' + size + 'px;height:' + size + 'px;border-radius:50%;object-fit:cover;display:block;">';
+            }
+            return '<span style="display:inline-flex;align-items:center;justify-content:center;width:' + size + 'px;height:' + size + 'px;border-radius:50%;background:#444;color:#d2cbb4;font-size:' + Math.round(size * 0.5) + 'px;">?</span>';
+        }
+        // Runs a server call on a connected socket. Connects only for this call and disconnects after, unless already connected.
+        function callServer(event, payload, cb) {
+            const wasConnected = socket.connected;
+            withConnection(() => socket.emit(event, payload, (res) => {
+                cb(res);
+                if (!wasConnected) socket.disconnect();
+            }));
+        }
+        // Upload: crop to a square, shrink to 128x128, send as a JPEG.
+        document.getElementById('avatar-upload').addEventListener('click', () => {
+            if (!localStorage.getItem('liteshotToken')) {
+                document.getElementById('avatar-note').textContent = 'Log in to upload a picture.';
+                return;
+            }
+            document.getElementById('avatar-file').click();
+        });
+        document.getElementById('avatar-file').addEventListener('change', (e) => {
+            const note = document.getElementById('avatar-note');
+            const file = e.target.files[0];
+            e.target.value = '';
+            if (!file) return;
+            if (file.size > 8 * 1024 * 1024) { note.textContent = 'Picture is too large.'; return; }
+            const img = new Image();
+            const url = URL.createObjectURL(file);
+            img.onload = () => {
+                const side = Math.min(img.width, img.height);
+                const canvas = document.createElement('canvas');
+                canvas.width = 128;
+                canvas.height = 128;
+                canvas.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 128, 128);
+                URL.revokeObjectURL(url);
+                sendAvatar(canvas.toDataURL('image/jpeg', 0.85));
+            };
+            img.onerror = () => { URL.revokeObjectURL(url); note.textContent = 'Could not read that image.'; };
+            img.src = url;
+        });
+        function sendAvatar(image) {
+            const note = document.getElementById('avatar-note');
+            note.textContent = 'Uploading...';
+            callServer('profile:avatar', { image }, (res) => {
+                if (!res || !res.ok) { note.textContent = (res && res.error) || 'Could not save picture.'; return; }
+                note.textContent = '';
+                try {
+                    const st = JSON.parse(localStorage.getItem('liteshotProfileStats') || 'null') || { kills: 0, deaths: 0, matches: 0, kd: 0, appearance: {} };
+                    st.appearance = { ...(st.appearance || {}), avatar: image };
+                    localStorage.setItem('liteshotProfileStats', JSON.stringify(st));
+                } catch (err) {}
+                renderProfilePanel();
+            });
+        }
+
+        const friendsPanel = document.getElementById('friends-panel');
+        let friendsWasConnected = false;
+        function friendsStatus(msg) { document.getElementById('fr-status').textContent = msg || ''; }
+        function rowWithText(avatarId, name, extra) {
+            const row = document.createElement('div');
+            row.style.cssText = 'display:flex;align-items:center;gap:8px;margin-bottom:6px;';
+            const av = document.createElement('span');
+            av.innerHTML = avatarHTML(avatarId, 28);
+            const label = document.createElement('span');
+            label.textContent = name;
+            label.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;';
+            row.appendChild(av);
+            row.appendChild(label);
+            for (const el of extra) row.appendChild(el);
+            return row;
+        }
+        function smallButton(text, onClick) {
+            const b = document.createElement('button');
+            b.textContent = text;
+            b.style.cssText = 'background:#222;color:#d2cbb4;border:1px solid #555;padding:3px 6px;font:10px monospace;cursor:pointer;';
+            b.addEventListener('click', onClick);
+            return b;
+        }
+        function renderFriendLists(res) {
+            const reqBox = document.getElementById('fr-requests');
+            const listBox = document.getElementById('fr-list');
+            reqBox.innerHTML = '';
+            listBox.innerHTML = '';
+            if (!res.requests.length) reqBox.textContent = 'No requests.';
+            for (const r of res.requests) {
+                reqBox.appendChild(rowWithText(r.avatar, r.username, [
+                    smallButton('ACCEPT', () => respondFriend(r.username, true)),
+                    smallButton('DECLINE', () => respondFriend(r.username, false))
+                ]));
+            }
+            if (!res.friends.length) listBox.textContent = 'No friends yet.';
+            for (const f of res.friends) {
+                const status = document.createElement('span');
+                status.textContent = f.online ? 'ONLINE' : 'OFFLINE';
+                status.style.cssText = 'font-size:10px;color:' + (f.online ? '#7bd389' : '#666') + ';';
+                listBox.appendChild(rowWithText(f.avatar, f.username, [
+                    status,
+                    smallButton('REMOVE', () => removeFriend(f.username))
+                ]));
+            }
+        }
+        function refreshFriends() {
+            if (!localStorage.getItem('liteshotToken')) {
+                document.getElementById('fr-locked').style.display = 'block';
+                document.getElementById('fr-body').style.display = 'none';
+                return;
+            }
+            document.getElementById('fr-locked').style.display = 'none';
+            document.getElementById('fr-body').style.display = 'block';
+            callServer('friends:list', {}, (res) => {
+                if (!res || !res.ok) { friendsStatus((res && res.error) || 'Could not load friends.'); return; }
+                renderFriendLists(res);
+            });
+        }
+        function respondFriend(username, accept) {
+            callServer('friends:respond', { username, accept }, (res) => {
+                friendsStatus(res && res.ok ? '' : (res && res.error) || 'Something went wrong.');
+                refreshFriends();
+            });
+        }
+        function removeFriend(username) {
+            callServer('friends:remove', { username }, (res) => {
+                friendsStatus(res && res.ok ? '' : (res && res.error) || 'Something went wrong.');
+                refreshFriends();
+            });
+        }
+        document.getElementById('fr-add').addEventListener('click', () => {
+            const input = document.getElementById('fr-user');
+            const username = input.value.trim();
+            if (!username) return friendsStatus('Type a username first.');
+            callServer('friends:request', { username }, (res) => {
+                friendsStatus(res && res.ok ? res.message : (res && res.error) || 'Something went wrong.');
+                if (res && res.ok) input.value = '';
+                refreshFriends();
+            });
+        });
+        function openFriends() {
+            friendsWasConnected = socket.connected;
+            friendsStatus('');
+            friendsPanel.style.display = 'flex';
+            withConnection(refreshFriends);
+        }
+        function closeFriends() {
+            friendsPanel.style.display = 'none';
+            if (!friendsWasConnected && socket.connected) socket.disconnect();
+        }
+        document.getElementById('open-friends').addEventListener('click', openFriends);
+        document.getElementById('fr-close').addEventListener('click', closeFriends);
+        // The server pings when a friend request or change involves you, so refresh if the panel is open.
+        socket.on('friends:update', () => { if (friendsPanel.style.display === 'flex') refreshFriends(); });
         function showGate(showForm) {
             document.getElementById('access-gate').style.display = 'flex';
             document.getElementById('gate-choice').style.display = showForm ? 'none' : 'block';
